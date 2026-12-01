@@ -134,6 +134,12 @@ La espera en la cola no consume `llm_timeout_seconds`, así que un mensaje puede
 
 **Solución:** aumentá `turn_timeout`, o pasá `None` (el valor por defecto) para no tener límite. Una herramienta síncrona (`def`) que ya estaba en ejecución sigue corriendo en su hilo de trabajo después del timeout; consultá [Resiliencia y concurrencia en producción](../../README.es.md#resiliencia-y-concurrencia-en-producción) en el README.
 
+### Una llamada al motor tarda más que `timeout`
+
+**Causa:** `GeminiEngine(timeout_seconds=...)` (`30.0` por defecto) acota cada intento HTTP en total con `asyncio.wait_for`. `OpenAIEngine(timeout=...)` y `AnthropicEngine(timeout=...)` (`60.0` por defecto) pasan ese número a `httpx`, que lo aplica por separado a connect, read, write y pool. Un proveedor que sigue enviando el cuerpo de a poco puede permanecer dentro de cada ventana de lectura y terminar después de más tiempo de reloj que `timeout`. Ese fallo es un `ProviderError` cuyo mensaje incluye el nombre del tipo subyacente (`ReadTimeout`, `WriteTimeout`, `PoolTimeout` o, en Gemini, `TimeoutError`). Los timeouts de lectura, escritura y pool no se reintentan. `ConnectError` y `ConnectTimeout` sí. Un contador compartido permite como máximo 3 reintentos después del primer intento (4 intentos). La espera entre ellos queda fuera del timeout del motor y nunca supera `max_delay` (10 segundos por defecto). Gemini reintenta un timeout del intento completo solo cuando la traza muestra que la solicitud no había empezado a enviarse.
+
+**Solución:** para cancelar el trabajo asíncrono del turno (intentos al motor, el backoff entre ellos, tools asíncronas y handoffs), pasá `turn_timeout` a `Runner.run_async()` o configurá `WhatsAppChannel(llm_timeout_seconds=...)` (`None` o `inf` no ponen límite de turno en WhatsApp). La espera del lock de la sesión no consume ese límite. Al vencer se restaura la sesión y se lanza `TimeoutError`. Una tool síncrona (`def`) que ya empezó no se detiene; la sesión queda protegida hasta que retorna. `Runner.run()` no acepta `turn_timeout`, así que `CLIChannel` no tiene límite de turno, y `TelegramChannel` despacha sin límite de turno. Un `http_client` que pases conserva el timeout configurado en ese cliente: OpenAI y Anthropic entonces ignoran su parámetro `timeout` para la solicitud, mientras que Gemini sigue aplicando `timeout_seconds` como límite total y también puede cortar antes por el timeout propio del cliente.
+
 ---
 
 ## Almacenes de sesión SQLite
