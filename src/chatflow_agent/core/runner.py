@@ -983,11 +983,19 @@ class Runner:
         session_id: str,
         user_message: str,
         metadata: dict[str, Any] | None = None,
+        *,
+        turn_timeout: float | None = None,
     ) -> AgentResponse:
         """Synchronous convenience wrapper for run_async.
 
+        ``turn_timeout`` is keyword-only and is passed unchanged to ``run_async()``.
+        ``None`` (the default) sets no limit. Validation, when the limit starts, rollback,
+        and ``TimeoutError`` are those of ``run_async()``.
+
         Each call runs on its own event loop inside its own ``async with runner:`` scope, so
         the turn's Gemini requests share one pooled client, closed before the call returns.
+        Because closing that event loop shuts down its default executor, a synchronous tool
+        that is already running still finishes before ``TimeoutError`` is raised.
 
         Raises RuntimeError if called from a running event loop; use
         ``await runner.run_async(...)`` instead in that case.
@@ -1002,7 +1010,11 @@ class Runner:
                     try:
                         return loop_runner.run(
                             self._run_in_own_loop(
-                                session_id, user_message, metadata=metadata, teardown=teardown
+                                session_id,
+                                user_message,
+                                metadata=metadata,
+                                turn_timeout=turn_timeout,
+                                teardown=teardown,
                             )
                         )
                     except BaseException:
@@ -1011,7 +1023,13 @@ class Runner:
                         teardown.tasks = asyncio.all_tasks(loop_runner.get_loop())
                         raise
             return asyncio.run(
-                self._run_in_own_loop(session_id, user_message, metadata=metadata, teardown=None)
+                self._run_in_own_loop(
+                    session_id,
+                    user_message,
+                    metadata=metadata,
+                    turn_timeout=turn_timeout,
+                    teardown=None,
+                )
             )
         raise RuntimeError(
             "Runner.run() cannot be called from a running event loop. "
@@ -1024,6 +1042,7 @@ class Runner:
         user_message: str,
         metadata: dict[str, Any] | None = None,
         *,
+        turn_timeout: float | None = None,
         teardown: _LoopTeardown | None,
     ) -> AgentResponse:
         """The coroutine ``run()`` runs on its own loop: one turn inside its own scope."""
@@ -1031,7 +1050,12 @@ class Runner:
         try:
             turn_interrupted = False
             try:
-                response = await self.run_async(session_id, user_message, metadata=metadata)
+                response = await self.run_async(
+                    session_id,
+                    user_message,
+                    metadata=metadata,
+                    turn_timeout=turn_timeout,
+                )
             except BaseException as err:
                 turn_interrupted = not isinstance(err, Exception)
                 raise
