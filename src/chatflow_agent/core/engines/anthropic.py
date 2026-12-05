@@ -33,6 +33,7 @@ from chatflow_agent.core.engines.base import (
 from chatflow_agent.core.engines.openai_compatible import (
     _lowercase_schema_types,
     _resolve_api_key,
+    _validate_attempt_timeout_seconds,
 )
 from chatflow_agent.core.json_codec import encode_tool_content
 from chatflow_agent.exceptions import ConfigurationError, ProviderError
@@ -66,6 +67,7 @@ class AnthropicEngine(BaseEngine):
         http_client: httpx.AsyncClient | None = None,
         *,
         max_tokens: int = 4096,
+        attempt_timeout_seconds: float | None = None,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         # ANTHROPIC_API_KEY goes only to the official endpoint; proxies, gateways
@@ -78,6 +80,7 @@ class AnthropicEngine(BaseEngine):
         )
         self.anthropic_version = anthropic_version
         self.timeout = timeout
+        self.attempt_timeout_seconds = _validate_attempt_timeout_seconds(attempt_timeout_seconds)
         if type(max_tokens) is not int or max_tokens < 1:
             raise ConfigurationError(
                 f"AnthropicEngine max_tokens must be a positive int, got {max_tokens!r}."
@@ -213,7 +216,15 @@ class AnthropicEngine(BaseEngine):
             try:
                 # Never follow redirects, even on an injected client configured to:
                 # httpx keeps x-api-key on cross-origin redirects.
-                resp = await client.post(url, json=payload, headers=headers, follow_redirects=False)
+                request_coro = client.post(
+                    url, json=payload, headers=headers, follow_redirects=False
+                )
+                if self.attempt_timeout_seconds is not None:
+                    resp = await asyncio.wait_for(
+                        request_coro, timeout=self.attempt_timeout_seconds
+                    )
+                else:
+                    resp = await request_coro
                 if 300 <= resp.status_code < 400:
                     raise ProviderError(
                         f"Anthropic API request was redirected (HTTP {resp.status_code}). "
@@ -261,6 +272,11 @@ class AnthropicEngine(BaseEngine):
                     failure = ProviderError(
                         f"Anthropic returned a malformed response: {self._redact(_describe(err))}"
                     )
+            except asyncio.TimeoutError:
+                failure = ProviderError(
+                    f"Anthropic API request timed out after "
+                    f"{self.attempt_timeout_seconds}s (TimeoutError)."
+                )
             except (httpx.ConnectError, httpx.ConnectTimeout) as net_err:
                 reason = self._redact(_describe(net_err))
                 if retries < self.max_retries:
