@@ -211,6 +211,21 @@ def _lowercase_schema_types(schema: Any) -> Any:
 
 
 
+def _validate_attempt_timeout_seconds(value: float | None) -> float | None:
+    """Validate optional total per-attempt HTTP timeout in seconds."""
+    if value is None:
+        return None
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not (math.isfinite(value) and value > 0)
+    ):
+        raise ConfigurationError(
+            f"attempt_timeout_seconds must be a positive finite number or None, got {value!r}."
+        )
+    return float(value)
+
+
 class OpenAIEngine(BaseEngine):
     """Universal OpenAI-compatible API engine powered by async httpx."""
 
@@ -221,6 +236,8 @@ class OpenAIEngine(BaseEngine):
         provider: str = "openai",
         timeout: float = 60.0,
         http_client: httpx.AsyncClient | None = None,
+        *,
+        attempt_timeout_seconds: float | None = None,
     ) -> None:
         provider_key = provider.lower().strip()
         preset = PROVIDER_PRESETS.get(provider_key, {})
@@ -258,6 +275,7 @@ class OpenAIEngine(BaseEngine):
                 env_key=env_key_name,
             )
         self.timeout = timeout
+        self.attempt_timeout_seconds = _validate_attempt_timeout_seconds(attempt_timeout_seconds)
         self.max_retries = 3
         self.base_delay = 1.0
         self.max_delay = 10.0
@@ -390,9 +408,15 @@ class OpenAIEngine(BaseEngine):
             try:
                 # Never follow redirects, even on an injected client configured to:
                 # the credential must not be replayed to whatever host a 3xx names.
-                resp = await client.post(
+                request_coro = client.post(
                     url, json=payload, headers=headers, follow_redirects=False
                 )
+                if self.attempt_timeout_seconds is not None:
+                    resp = await asyncio.wait_for(
+                        request_coro, timeout=self.attempt_timeout_seconds
+                    )
+                else:
+                    resp = await request_coro
                 if 300 <= resp.status_code < 400:
                     raise ProviderError(
                         f"{self.provider.upper()} API request was redirected (HTTP {resp.status_code}). "
@@ -437,6 +461,11 @@ class OpenAIEngine(BaseEngine):
                         f"{self.provider.upper()} returned a malformed response: "
                         f"{self._redact(_describe(err))}"
                     )
+            except asyncio.TimeoutError:
+                failure = ProviderError(
+                    f"{self.provider.upper()} API request timed out after "
+                    f"{self.attempt_timeout_seconds}s (TimeoutError)."
+                )
             except (httpx.ConnectError, httpx.ConnectTimeout) as net_err:
                 reason = self._redact(_describe(net_err))
                 if retries < self.max_retries:
