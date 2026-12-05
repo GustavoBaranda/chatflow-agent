@@ -872,7 +872,7 @@ def test_loopback_polling_reuses_one_connection_and_closes_it_at_shutdown(
 SIGINT_DURING_A_HANDLER = """
 import asyncio, json, signal
 import httpx
-from chatflow_agent.core.engines import gemini as gemini_module
+from chatflow_agent.core.engines import _http_pool as http_pool_module
 from tests.test_gemini_lifecycle import make_runner, text_payload
 from tests.test_telegram_lifecycle import FakeBotApi
 
@@ -889,7 +889,7 @@ class Pooled(httpx.AsyncClient):
         api.events.append("pooled client closed" if asyncio.get_running_loop().is_running() else "closed off-loop")
         await super().aclose()
 
-gemini_module._new_pooled_client = lambda: Pooled(transport=httpx.MockTransport(reply))
+http_pool_module._new_pooled_client = lambda: Pooled(transport=httpx.MockTransport(reply))
 
 async def post_shutdown(app):
     api.events.append("user post_shutdown")

@@ -21,7 +21,7 @@ from chatflow_agent.core._sync_work import (
 )
 from chatflow_agent.core.agent import Agent
 from chatflow_agent.core.engines import BaseEngine, GeminiEngine, resolve_engine
-from chatflow_agent.core.engines.gemini import _ClientPool, _lent_pool
+from chatflow_agent.core.engines._http_pool import _ClientPool, _lent_pool
 from chatflow_agent.core.json_codec import to_jsonable
 from chatflow_agent.core.memory import (
     BaseSessionStore,

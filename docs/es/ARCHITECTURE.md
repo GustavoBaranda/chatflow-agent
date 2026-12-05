@@ -305,7 +305,7 @@ Los canales provistos heredan de [`BaseChannel`](../../src/chatflow_agent/channe
 ### 4.8. Ciclo de Vida de Recursos y Limpieza
 
 - **Pool de Conexiones del Runner (`async with runner:`):**
-  - Entrar en `async with runner:` abre un [`_ClientPool`](../../src/chatflow_agent/core/engines/gemini.py) con conteo de referencias asociado al bucle de eventos en ejecución.
+  - Entrar en `async with runner:` abre un [`_ClientPool`](../../src/chatflow_agent/core/engines/_http_pool.py) con conteo de referencias asociado al bucle de eventos en ejecución.
   - Mientras permanece abierto, `Runner` presta este pool mediante la `ContextVar` `_lent_pool` a los turnos de `GeminiEngine` que no posean un `http_client` personalizado, reutilizando las conexiones TCP/TLS entre turnos.
   - Al salir del bloque `async with runner:` más externo en ese bucle, se invoca `pool.stop_lending()` y `await pool.aclose()`, esperando a que terminen las peticiones en vuelo antes de cerrar el `httpx.AsyncClient` subyacente.
 - **Wrapper Síncrono (`Runner.run()`):**
@@ -362,7 +362,8 @@ src/chatflow_agent/
 │       ├── __init__.py
 │       ├── base.py             # ABC BaseEngine, EngineTurnResult, system_prompt(), replacement_tool_call_id()
 │       ├── factory.py          # Resolución de proveedores resolve_engine() de 7 niveles
-│       ├── gemini.py           # GeminiEngine (cliente REST httpx) y _ClientPool
+│       ├── _http_pool.py       # _ClientPool por bucle y ContextVar _lent_pool compartidos
+│       ├── gemini.py           # GeminiEngine (cliente REST httpx)
 │       ├── openai_compatible.py# OpenAIEngine (OpenAI, Grok, DeepSeek, Groq, Ollama, vLLM, base_url personalizado)
 │       └── anthropic.py        # AnthropicEngine (cliente REST httpx para Anthropic Messages API)
 └── channels/

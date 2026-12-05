@@ -20,6 +20,7 @@ from chatflow_agent.core.engines import (
     OpenAIEngine,
     resolve_engine,
 )
+from chatflow_agent.core.engines import _http_pool as http_pool_module
 from chatflow_agent.core.engines import gemini as gemini_module
 from chatflow_agent.core.engines.base import BaseEngine, EngineTurnResult
 from chatflow_agent.exceptions import ProviderError
@@ -219,7 +220,7 @@ async def test_runner_sends_the_agent_key_to_gemini(recorder: _Recorder) -> None
 async def test_pooled_runner_scope_sends_the_agent_key(monkeypatch: pytest.MonkeyPatch) -> None:
     rec = _Recorder()
     monkeypatch.setattr(
-        gemini_module,
+        http_pool_module,
         "_new_pooled_client",
         lambda: httpx.AsyncClient(transport=httpx.MockTransport(rec.handler)),
     )

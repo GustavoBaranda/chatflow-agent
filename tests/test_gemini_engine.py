@@ -19,6 +19,7 @@ from pydantic import BaseModel
 
 from chatflow_agent.core.agent import Agent
 from chatflow_agent.core.engines import GeminiEngine, resolve_engine
+from chatflow_agent.core.engines import _http_pool as http_pool_module
 from chatflow_agent.core.engines import gemini as gemini_module
 from chatflow_agent.core.memory import SessionStore
 from chatflow_agent.core.runner import Runner
@@ -571,7 +572,7 @@ async def test_redirects_are_not_followed_even_by_clients_configured_to_follow_t
         return httpx.AsyncClient(transport=recorder.transport, follow_redirects=True, **kwargs)
 
     monkeypatch.setattr(gemini_module, "_new_attempt_client", lambda timeout: following_client("per-attempt", timeout=timeout))
-    monkeypatch.setattr(gemini_module, "_new_pooled_client", lambda: following_client("pooled"))
+    monkeypatch.setattr(http_pool_module, "_new_pooled_client", lambda: following_client("pooled"))
     injected = following_client("injected") if path == "injected-client" else None
     engine = GeminiEngine(api_key=API_KEY, api_key_in_query=in_query, http_client=injected)
 
@@ -702,7 +703,7 @@ async def test_an_attempt_that_runs_out_of_time_is_retried_only_while_opening_a_
     monkeypatch.setattr(
         gemini_module, "_new_attempt_client", lambda timeout: httpx.AsyncClient(transport=recorder.transport)
     )
-    monkeypatch.setattr(gemini_module, "_new_pooled_client", lambda: httpx.AsyncClient(transport=recorder.transport))
+    monkeypatch.setattr(http_pool_module, "_new_pooled_client", lambda: httpx.AsyncClient(transport=recorder.transport))
     injected = httpx.AsyncClient(transport=recorder.transport) if path == "injected-client" else None
     engine = GeminiEngine(api_key=API_KEY, timeout_seconds=0.05, max_retries=1, base_delay=0.001, http_client=injected)
 

@@ -25,6 +25,7 @@ import pytest
 from chatflow_agent.core import runner as runner_module
 from chatflow_agent.core.agent import Agent
 from chatflow_agent.core.engines import BaseEngine, EngineTurnResult, GeminiEngine
+from chatflow_agent.core.engines import _http_pool as http_pool_module
 from chatflow_agent.core.engines import gemini as gemini_module
 from chatflow_agent.core.memory import SessionStore
 from chatflow_agent.core.runner import Runner
@@ -88,7 +89,7 @@ class Clients:
         self.reply: Reply = reply_text
         self.created: list[RecordingClient] = []
         self._lock = threading.Lock()
-        monkeypatch.setattr(gemini_module, "_new_pooled_client", lambda: self._make("pooled"))
+        monkeypatch.setattr(http_pool_module, "_new_pooled_client", lambda: self._make("pooled"))
         monkeypatch.setattr(gemini_module, "_new_attempt_client", lambda timeout: self._make("attempt", timeout=timeout))
 
     def _make(self, kind: str, **kwargs: Any) -> RecordingClient:
@@ -204,25 +205,25 @@ async def test_pooled_client_does_not_carry_cookies_between_engines(monkeypatch:
         seen.append(request)
         return httpx.Response(200, json=text_payload("ok"), headers={"Set-Cookie": "gw_session=tenant-a; Path=/"})
 
-    real_factory = gemini_module._new_pooled_client
+    real_factory = http_pool_module._new_pooled_client
 
     def pooled_with_mock_transport() -> httpx.AsyncClient:
         client = real_factory()
         client._transport = httpx.MockTransport(set_cookie)  # keep the real client's cookie settings
         return client
 
-    monkeypatch.setattr(gemini_module, "_new_pooled_client", pooled_with_mock_transport)
+    monkeypatch.setattr(http_pool_module, "_new_pooled_client", pooled_with_mock_transport)
     tenant_a = Runner(bot(), session_store=SessionStore(), engine=GeminiEngine(api_key="key-a"))
     other = Agent(name="Other", instructions="x", model="gemini-2.5-flash", provider="gemini", api_key="key-b")
 
     async with tenant_a:
         await tenant_a.run_async("s1", "first")
         lent = tenant_a._client_pool_for_running_loop()
-        token = gemini_module._lent_pool.set(lent)
+        token = http_pool_module._lent_pool.set(lent)
         try:
             await GeminiEngine(api_key="key-b").generate_turn_async(other, [Message(role=Role.USER, content="second")])
         finally:
-            gemini_module._lent_pool.reset(token)
+            http_pool_module._lent_pool.reset(token)
 
     assert len(seen) == 2
     assert seen[1].headers["x-goog-api-key"] == "key-b"
@@ -1676,7 +1677,7 @@ import asyncio, json, signal, time
 import httpx
 from chatflow_agent.core.agent import Agent
 from chatflow_agent.core.engines import GeminiEngine
-from chatflow_agent.core.engines import gemini as gemini_module
+from chatflow_agent.core.engines import _http_pool as http_pool_module
 from chatflow_agent.core.memory import SessionStore
 from chatflow_agent.core.runner import Runner
 
@@ -1694,7 +1695,7 @@ class Pooled(httpx.AsyncClient):
         events.append("pool closed")
         await super().aclose()
 
-gemini_module._new_pooled_client = lambda: Pooled(transport=httpx.MockTransport(reply))
+http_pool_module._new_pooled_client = lambda: Pooled(transport=httpx.MockTransport(reply))
 
 async def resists_cancellation():
     deadline = time.monotonic() + 5
