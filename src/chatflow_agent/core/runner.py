@@ -994,8 +994,11 @@ class Runner:
 
         Each call runs on its own event loop inside its own ``async with runner:`` scope, so
         the turn's Gemini requests share one pooled client, closed before the call returns.
-        Because closing that event loop shuts down its default executor, a synchronous tool
-        that is already running still finishes before ``TimeoutError`` is raised.
+        Synchronous tools run in that loop's default executor, which closing the loop shuts
+        down. If one is still running when ``turn_timeout`` expires, the turn is rolled back
+        on time, but ``run()`` raises ``TimeoutError`` only once that tool finishes, so it can
+        return well after the limit. On Python 3.12+ asyncio stops waiting after 300 seconds
+        and emits a ``RuntimeWarning``; the session then stays fenced until the tool returns.
 
         Raises RuntimeError if called from a running event loop; use
         ``await runner.run_async(...)`` instead in that case.

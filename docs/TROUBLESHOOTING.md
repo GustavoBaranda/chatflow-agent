@@ -132,7 +132,7 @@ Waiting in the queue does not consume `llm_timeout_seconds`, so a message can ta
 
 **Cause:** the turn exceeded `turn_timeout` seconds and raised `asyncio.TimeoutError` (the built-in `TimeoutError` on Python 3.11+). `Runner.run()` forwards the same keyword-only value and raises the same error. The limit starts once the turn holds its session, so waiting behind other turns of the same session does not count. The turn is cancelled and the session (history, active agent, metadata) is restored before the error is raised.
 
-**Fix:** raise `turn_timeout`, or pass `None` (the default) for no limit. A synchronous (`def`) tool that was already running keeps running in its worker thread after the timeout (and in `Runner.run()`, closing the private event loop waits for that thread in the default executor before raising `TimeoutError`); see [Production Resilience & Concurrency](../README.md#production-resilience--concurrency) in the README.
+**Fix:** raise `turn_timeout`, or pass `None` (the default) for no limit. A synchronous (`def`) tool that was already running keeps running in its worker thread after the timeout (and in `Runner.run()`, closing the private event loop waits for that thread in the default executor before raising `TimeoutError`, for at most 300 seconds on Python 3.12+); see [Production Resilience & Concurrency](../README.md#production-resilience--concurrency) in the README.
 
 ### An engine call takes longer than `timeout`
 

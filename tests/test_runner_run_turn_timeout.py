@@ -319,6 +319,7 @@ def test_run_timeout_rolls_back_and_session_remains_reusable_across_stores(
 def test_run_timeout_with_pending_sync_tool_waits_for_executor_and_rolls_back(
     any_store: SessionStore | SQLiteSessionStore,
     raise_in_tool: bool,
+    teardown_strategy: str,
 ) -> None:
     tool_entered = threading.Event()
     tool_release = threading.Event()
@@ -463,3 +464,90 @@ def test_subsequent_run_waits_for_residual_sync_work_without_charging_its_timeou
     assert second_result[0].content == "reply:after"
     assert (id(any_store), "s") not in _registry._entries
     assert not _tasks
+
+
+@pytest.mark.skipif(
+    sys.version_info < (3, 12), reason="the default executor join is unbounded before 3.12"
+)
+def test_run_returning_before_a_sync_tool_ends_keeps_the_session_fenced(
+    any_store: SessionStore | SQLiteSessionStore,
+    teardown_strategy: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """On 3.12+ closing run()'s loop stops waiting for the executor after THREAD_JOIN_TIMEOUT.
+
+    run() then raises TimeoutError while the tool is still running. The next turn of the
+    session must wait for the tool instead of starting alongside it.
+    """
+    # 300 seconds in asyncio; read when run()'s loop closes. Shortened so the bound is reached.
+    monkeypatch.setattr(asyncio.constants, "THREAD_JOIN_TIMEOUT", 0.2)
+    tool_entered = threading.Event()
+    tool_release = threading.Event()
+    tool_finished = threading.Event()
+    second_started = threading.Event()
+    second_result: list[AgentResponse | BaseException] = []
+
+    def blocking_tool(label: str) -> str:
+        tool_entered.set()
+        try:
+            tool_release.wait(SAFETY)
+            return f"done:{label}"
+        finally:
+            tool_finished.set()
+
+    class TrackingSyncToolEngine(SyncToolEngine):
+        async def generate_turn_async(
+            self, agent: Agent, history: list[Message]
+        ) -> EngineTurnResult:
+            last = history[-1]
+            if last.role == Role.USER and last.content == "after":
+                second_started.set()
+            return await super().generate_turn_async(agent, history)
+
+    agent = Agent(
+        name="Guide",
+        instructions="Answer briefly.",
+        tools=[Tool(blocking_tool, name="blocking_tool")],
+    )
+    runner = Runner(
+        starting_agent=agent,
+        session_store=any_store,
+        engine=TrackingSyncToolEngine("blocking_tool"),
+    )
+
+    def invoke_second_run() -> None:
+        try:
+            second_result.append(runner.run("s", "after", turn_timeout=5.0))
+        except BaseException as exc:
+            second_result.append(exc)
+
+    sync_thread = threading.Thread(target=invoke_second_run, daemon=True)
+    try:
+        with pytest.warns(RuntimeWarning, match="executor did not finishing joining"):
+            with pytest.raises(_TurnTimeout):
+                runner.run("s", "slow", turn_timeout=0.2)
+        assert tool_entered.is_set()
+        assert not tool_finished.is_set(), "run() returned only after the tool ended"
+
+        session = any_store.get("s")
+        assert session is not None
+        assert session.history == []
+
+        sync_thread.start()
+        assert not second_started.wait(0.15), "the next turn started while the tool ran"
+        assert sync_thread.is_alive()
+    finally:
+        tool_release.set()
+        assert tool_finished.wait(SAFETY)
+        if sync_thread.ident is not None:
+            sync_thread.join(SAFETY)
+
+    assert not sync_thread.is_alive()
+    assert len(second_result) == 1
+    assert isinstance(second_result[0], AgentResponse)
+    assert second_result[0].content == "reply:after"
+    session = any_store.get("s")
+    assert session is not None
+    assert [m.content for m in session.history] == ["after", "reply:after"]
+    assert session.metadata == {}
+    assert (id(any_store), "s") not in _registry._entries

@@ -132,7 +132,7 @@ La espera en la cola no consume `llm_timeout_seconds`, así que un mensaje puede
 
 **Causa:** el turno superó `turn_timeout` segundos y lanzó `asyncio.TimeoutError` (el `TimeoutError` integrado en Python 3.11+). `Runner.run()` reenvía el mismo valor, solo por palabra clave, y lanza el mismo error. El límite empieza cuando el turno obtiene su sesión, así que la espera detrás de otros turnos de la misma sesión no cuenta. El turno se cancela y la sesión (historial, agente activo, metadatos) se restaura antes de lanzar el error.
 
-**Solución:** aumentá `turn_timeout`, o pasá `None` (el valor por defecto) para no tener límite. Una herramienta síncrona (`def`) que ya estaba en ejecución sigue corriendo en su hilo de trabajo después del timeout (y en `Runner.run()`, el cierre del event loop privado espera a ese hilo en el executor por defecto antes de lanzar `TimeoutError`); consultá [Resiliencia y concurrencia en producción](../../README.es.md#resiliencia-y-concurrencia-en-producción) en el README.
+**Solución:** aumentá `turn_timeout`, o pasá `None` (el valor por defecto) para no tener límite. Una herramienta síncrona (`def`) que ya estaba en ejecución sigue corriendo en su hilo de trabajo después del timeout (y en `Runner.run()`, el cierre del event loop privado espera a ese hilo en el executor por defecto antes de lanzar `TimeoutError`, como máximo 300 segundos en Python 3.12+); consultá [Resiliencia y concurrencia en producción](../../README.es.md#resiliencia-y-concurrencia-en-producción) en el README.
 
 ### Una llamada al motor tarda más que `timeout`
 
