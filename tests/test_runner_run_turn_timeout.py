@@ -6,6 +6,7 @@ import asyncio
 import inspect
 import sys
 import threading
+import warnings
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -521,17 +522,26 @@ def test_run_returning_before_a_sync_tool_ends_keeps_the_session_fenced(
         except BaseException as exc:
             second_result.append(exc)
 
+    # Create the session first, so the timed turn does not also pay for creating it.
+    assert runner.run("s", "before").content == "reply:before"
+
     sync_thread = threading.Thread(target=invoke_second_run, daemon=True)
     try:
-        with pytest.warns(RuntimeWarning, match="executor did not finishing joining"):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
             with pytest.raises(_TurnTimeout):
-                runner.run("s", "slow", turn_timeout=0.2)
-        assert tool_entered.is_set()
+                runner.run("s", "slow", turn_timeout=0.5)
+        assert tool_entered.is_set(), "the turn timed out before the sync tool started"
         assert not tool_finished.is_set(), "run() returned only after the tool ended"
+        assert any(
+            issubclass(w.category, RuntimeWarning)
+            and "executor did not finishing joining" in str(w.message)
+            for w in caught
+        ), "closing run()'s loop did not report the unjoined executor thread"
 
         session = any_store.get("s")
         assert session is not None
-        assert session.history == []
+        assert [m.content for m in session.history] == ["before", "reply:before"]
 
         sync_thread.start()
         assert not second_started.wait(0.15), "the next turn started while the tool ran"
@@ -548,6 +558,11 @@ def test_run_returning_before_a_sync_tool_ends_keeps_the_session_fenced(
     assert second_result[0].content == "reply:after"
     session = any_store.get("s")
     assert session is not None
-    assert [m.content for m in session.history] == ["after", "reply:after"]
+    assert [m.content for m in session.history] == [
+        "before",
+        "reply:before",
+        "after",
+        "reply:after",
+    ]
     assert session.metadata == {}
     assert (id(any_store), "s") not in _registry._entries
