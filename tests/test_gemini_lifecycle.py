@@ -413,6 +413,278 @@ async def test_retry_failures_after_scope_exit_raise_provider_error_not_runtime_
     assert all(c.is_closed for c in clients.created)
 
 
+def _trace_attempt_close(monkeypatch: pytest.MonkeyPatch, events: list[str]) -> None:
+    """Record Gemini's per-attempt ``async with`` close, which does not call ``aclose``."""
+    original_aexit = RecordingClient.__aexit__
+
+    async def tracing_aexit(self: RecordingClient, *exc_info: Any) -> None:
+        events.append("close")
+        await original_aexit(self, *exc_info)
+
+    monkeypatch.setattr(RecordingClient, "__aexit__", tracing_aexit)
+
+
+def _gemini_history() -> list[Message]:
+    return [Message(role=Role.USER, content="retry me")]
+
+
+@pytest.mark.parametrize("failure", ["status", "connect"])
+async def test_fallback_attempt_client_is_closed_before_retry_backoff(
+    clients: Clients,
+    monkeypatch: pytest.MonkeyPatch,
+    failure: str,
+) -> None:
+    attempts = 0
+    events: list[str] = []
+    delays: list[float] = []
+
+    async def reply(request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        if attempts < 3:
+            if failure == "connect":
+                raise httpx.ConnectError("connection refused")
+            return httpx.Response(503, json={"error": "unavailable"})
+        return httpx.Response(200, json=text_payload("recovered"))
+
+    clients.reply = reply
+    _trace_attempt_close(monkeypatch, events)
+    real_sleep = asyncio.sleep
+
+    async def observing_sleep(delay: float) -> None:
+        delays.append(delay)
+        events.append("sleep")
+        assert clients.attempt
+        assert all(client.is_closed and client.close_calls == 1 for client in clients.attempt)
+        await real_sleep(0)
+
+    monkeypatch.setattr(asyncio, "sleep", observing_sleep)
+    engine = GeminiEngine(api_key=API_KEY, max_retries=2, base_delay=0.2)
+    result = await engine.generate_turn_async(bot(), _gemini_history())
+
+    assert result.text == "recovered"
+    assert attempts == 3
+    assert clients.pooled == []
+    assert len(clients.attempt) == 3
+    assert events == ["close", "sleep", "close", "sleep", "close"]
+    assert engine.base_delay <= delays[0] <= engine.base_delay * 1.25
+    assert engine.base_delay * 2 <= delays[1] <= engine.base_delay * 2 * 1.25
+
+
+@pytest.mark.parametrize("failure", ["status", "connect"])
+async def test_pooled_client_is_released_not_closed_before_retry_backoff(
+    clients: Clients,
+    monkeypatch: pytest.MonkeyPatch,
+    failure: str,
+) -> None:
+    attempts = 0
+    events: list[str] = []
+    delays: list[float] = []
+
+    async def reply(request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            if failure == "connect":
+                raise httpx.ConnectError("connection refused")
+            return httpx.Response(503, json={"error": "unavailable"})
+        return httpx.Response(200, json=text_payload("recovered"))
+
+    clients.reply = reply
+    original_release = http_pool_module._ClientPool.release
+
+    def tracing_release(self: http_pool_module._ClientPool) -> None:
+        events.append("release")
+        original_release(self)
+
+    monkeypatch.setattr(http_pool_module._ClientPool, "release", tracing_release)
+    original_aclose = RecordingClient.aclose
+
+    async def tracing_aclose(self: RecordingClient) -> None:
+        events.append("aclose")
+        await original_aclose(self)
+
+    monkeypatch.setattr(RecordingClient, "aclose", tracing_aclose)
+
+    runner = make_runner(max_retries=1, base_delay=0.2)
+    real_sleep = asyncio.sleep
+
+    async def observing_sleep(delay: float) -> None:
+        delays.append(delay)
+        events.append("sleep")
+        pool = runner._client_pool_for_running_loop()
+        assert pool is not None
+        assert pool._in_use == 0
+        assert len(clients.pooled) == 1
+        assert clients.pooled[0].is_closed is False
+        assert clients.pooled[0].close_calls == 0
+        assert clients.attempt == []
+        assert "aclose" not in events
+        await real_sleep(0)
+
+    monkeypatch.setattr(asyncio, "sleep", observing_sleep)
+
+    async with runner:
+        response = await runner.run_async("s1", "retry me")
+        assert events == ["release", "sleep", "release"]
+        assert clients.pooled[0].is_closed is False
+
+    assert response.content == "recovered"
+    assert attempts == 2
+    assert delays and runner.engine.base_delay <= delays[0] <= runner.engine.base_delay * 1.25
+    assert events == ["release", "sleep", "release", "aclose"]
+    assert len(clients.pooled) == 1
+    assert clients.pooled[0].is_closed is True
+    assert clients.attempt == []
+
+
+@pytest.mark.parametrize("failure", ["status", "connect"])
+async def test_injected_gemini_client_stays_open_through_retry_backoff(
+    clients: Clients,
+    monkeypatch: pytest.MonkeyPatch,
+    failure: str,
+) -> None:
+    attempts = 0
+    events: list[str] = []
+
+    async def reply(request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            if failure == "connect":
+                raise httpx.ConnectError("connection refused")
+            return httpx.Response(503, json={"error": "unavailable"})
+        return httpx.Response(200, json=text_payload("recovered"))
+
+    class TrackingClient(httpx.AsyncClient):
+        async def aclose(self) -> None:
+            events.append("close")
+            await super().aclose()
+
+        async def __aexit__(self, *exc_info: Any) -> None:
+            events.append("aexit")
+            await super().__aexit__(*exc_info)
+
+    injected = TrackingClient(transport=httpx.MockTransport(reply))
+    real_sleep = asyncio.sleep
+
+    async def observing_sleep(delay: float) -> None:
+        events.append("sleep")
+        assert injected.is_closed is False
+        assert "close" not in events
+        assert "aexit" not in events
+        await real_sleep(0)
+
+    monkeypatch.setattr(asyncio, "sleep", observing_sleep)
+    engine = GeminiEngine(api_key=API_KEY, http_client=injected, max_retries=1, base_delay=0.2)
+    try:
+        result = await engine.generate_turn_async(bot(), _gemini_history())
+        assert result.text == "recovered"
+        assert attempts == 2
+        assert events == ["sleep"]
+        assert injected.is_closed is False
+        assert clients.created == []
+    finally:
+        if not injected.is_closed:
+            await injected.aclose()
+    assert events == ["sleep", "close"]
+
+
+@pytest.mark.parametrize(
+    ("failure", "expected"),
+    [
+        ("status", ProviderError),
+        ("connect", ProviderError),
+        ("runtime", RuntimeError),
+    ],
+)
+async def test_failed_gemini_fallback_attempt_closes_its_client_without_sleeping(
+    clients: Clients,
+    monkeypatch: pytest.MonkeyPatch,
+    failure: str,
+    expected: type[BaseException],
+) -> None:
+    events: list[str] = []
+    sleeps: list[float] = []
+
+    async def reply(request: httpx.Request) -> httpx.Response:
+        if failure == "connect":
+            raise httpx.ConnectError("connection refused")
+        if failure == "runtime":
+            raise RuntimeError("boom")
+        return httpx.Response(400, json={"error": "bad"})
+
+    clients.reply = reply
+    _trace_attempt_close(monkeypatch, events)
+    real_sleep = asyncio.sleep
+
+    async def observing_sleep(delay: float) -> None:
+        sleeps.append(delay)
+        await real_sleep(0)
+
+    monkeypatch.setattr(asyncio, "sleep", observing_sleep)
+    engine = GeminiEngine(api_key=API_KEY, max_retries=0)
+    with pytest.raises(expected):
+        await engine.generate_turn_async(bot(), _gemini_history())
+
+    assert sleeps == []
+    assert events == ["close"]
+    assert len(clients.attempt) == 1
+    assert clients.attempt[0].is_closed is True
+    assert clients.pooled == []
+
+
+async def test_cancelled_gemini_fallback_attempt_closes_its_client(clients: Clients) -> None:
+    gate = Gate()
+    clients.reply = gate
+    engine = GeminiEngine(api_key=API_KEY)
+    task = asyncio.create_task(engine.generate_turn_async(bot(), _gemini_history()))
+    await asyncio.wait_for(gate.entered.wait(), timeout=5)
+    [attempt] = clients.attempt
+    assert attempt.is_closed is False
+    assert attempt.close_calls == 0
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert attempt.is_closed is True
+    assert attempt.close_calls == 1
+    assert clients.pooled == []
+
+
+async def test_cancelling_gemini_backoff_sees_the_attempt_client_already_closed(
+    clients: Clients,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    events: list[str] = []
+    sleeping = asyncio.Event()
+
+    async def reply(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(503, json={"error": "unavailable"})
+
+    clients.reply = reply
+    _trace_attempt_close(monkeypatch, events)
+    real_sleep = asyncio.sleep
+
+    async def observing_sleep(delay: float) -> None:
+        events.append("sleep")
+        sleeping.set()
+        await real_sleep(delay)
+
+    monkeypatch.setattr(asyncio, "sleep", observing_sleep)
+    engine = GeminiEngine(api_key=API_KEY, max_retries=1, base_delay=30.0)
+    task = asyncio.create_task(engine.generate_turn_async(bot(), _gemini_history()))
+    await asyncio.wait_for(sleeping.wait(), timeout=5)
+    assert events == ["close", "sleep"]
+    assert len(clients.attempt) == 1
+    assert clients.attempt[0].is_closed is True
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert events == ["close", "sleep"]
+    assert len(clients.attempt) == 1
+    assert clients.attempt[0].is_closed is True
+
+
 async def test_exit_never_cancels_spawned_turns(clients: Clients) -> None:
     runner = make_runner()
     async with runner:

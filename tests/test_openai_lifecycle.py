@@ -304,17 +304,22 @@ async def test_injected_client_is_used_in_and_out_of_scopes_and_never_closed(
     assert seen_timeouts == [None, None]
 
 
+@pytest.mark.parametrize("first_failure", ["status", "connect"])
 async def test_retry_releases_pool_before_backoff_and_reuses_pool_for_next_attempt(
     monkeypatch: pytest.MonkeyPatch,
+    first_failure: str,
 ) -> None:
     attempts = 0
-    in_use_during_sleep: list[int] = []
+    events: list[str] = []
+    delays: list[float] = []
     pooled_clients: list[httpx.AsyncClient] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
         nonlocal attempts
         attempts += 1
         if attempts == 1:
+            if first_failure == "connect":
+                raise httpx.ConnectError("connection refused")
             return httpx.Response(500, json={"error": "transient"})
         return httpx.Response(200, json=_openai_json("recovered"))
 
@@ -325,26 +330,50 @@ async def test_retry_releases_pool_before_backoff_and_reuses_pool_for_next_attem
 
     monkeypatch.setattr(http_pool_module, "_new_pooled_client", make_pooled)
 
+    original_release = http_pool_module._ClientPool.release
+
+    def tracing_release(self: http_pool_module._ClientPool) -> None:
+        events.append("release")
+        original_release(self)
+
+    monkeypatch.setattr(http_pool_module._ClientPool, "release", tracing_release)
+
+    original_aclose = httpx.AsyncClient.aclose
+
+    async def tracing_aclose(self: httpx.AsyncClient) -> None:
+        events.append("aclose")
+        await original_aclose(self)
+
+    monkeypatch.setattr(httpx.AsyncClient, "aclose", tracing_aclose)
+
     engine = OpenAIEngine(api_key=API_KEY)
-    engine.base_delay = 0.01
+    engine.base_delay = 0.2
     runner = Runner(_agent(), session_store=SessionStore(), engine=engine)
 
     real_sleep = asyncio.sleep
 
     async def observing_sleep(delay: float) -> None:
+        delays.append(delay)
+        events.append("sleep")
         pool = runner._client_pool_for_running_loop()
         assert pool is not None
-        in_use_during_sleep.append(pool._in_use)
+        assert pool._in_use == 0
+        assert len(pooled_clients) == 1
+        assert pooled_clients[0].is_closed is False
+        assert "aclose" not in events
         await real_sleep(0)
 
     monkeypatch.setattr(asyncio, "sleep", observing_sleep)
 
     async with runner:
         res = await runner.run_async("s1", "retry me")
+        assert events == ["release", "sleep", "release"]
+        assert pooled_clients[0].is_closed is False
 
     assert res.content == "recovered"
     assert attempts == 2
-    assert in_use_during_sleep == [0]
+    assert delays and engine.base_delay <= delays[0] <= engine.base_delay * 1.25
+    assert events == ["release", "sleep", "release", "aclose"]
     assert len(pooled_clients) == 1
     assert pooled_clients[0].is_closed is True
 
@@ -453,3 +482,233 @@ async def test_pooled_client_creation_error_raises_redacted_provider_error(
     assert "secret" not in str(exc_info.value)
     assert exc_info.value.__cause__ is None
     assert exc_info.value.__context__ is None
+
+
+def _record_fallback_clients(
+    monkeypatch: pytest.MonkeyPatch,
+    handler: Any,
+    events: list[str],
+    created: list[httpx.AsyncClient],
+) -> None:
+    """Replace fallback ``httpx.AsyncClient`` with one that records ``aclose`` order."""
+    real_client = httpx.AsyncClient
+
+    class RecordingClient(real_client):
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            super().__init__(*args, **kwargs)
+            created.append(self)
+
+        async def aclose(self) -> None:
+            events.append("close")
+            await super().aclose()
+
+    def factory(*args: Any, **kwargs: Any) -> httpx.AsyncClient:
+        kwargs["transport"] = httpx.MockTransport(handler)
+        return RecordingClient(*args, **kwargs)
+
+    monkeypatch.setattr(httpx, "AsyncClient", factory)
+
+
+def _history() -> list[Message]:
+    return [Message(role=Role.USER, content="retry me")]
+
+
+@pytest.mark.parametrize("failure", ["status", "connect"])
+async def test_fallback_client_is_closed_before_retry_backoff(
+    monkeypatch: pytest.MonkeyPatch,
+    failure: str,
+) -> None:
+    attempts = 0
+    events: list[str] = []
+    delays: list[float] = []
+    created: list[httpx.AsyncClient] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        if attempts < 3:
+            if failure == "connect":
+                raise httpx.ConnectError("connection refused")
+            return httpx.Response(500, json={"error": "transient"})
+        return httpx.Response(200, json=_openai_json("recovered"))
+
+    _record_fallback_clients(monkeypatch, handler, events, created)
+    real_sleep = asyncio.sleep
+
+    async def observing_sleep(delay: float) -> None:
+        delays.append(delay)
+        events.append("sleep")
+        assert created
+        assert all(client.is_closed for client in created)
+        await real_sleep(0)
+
+    monkeypatch.setattr(asyncio, "sleep", observing_sleep)
+
+    engine = OpenAIEngine(api_key=API_KEY)
+    engine.base_delay = 0.2
+    engine.max_retries = 2
+    result = await engine.generate_turn_async(_agent(), _history())
+
+    assert result.text == "recovered"
+    assert attempts == 3
+    assert len(created) == 3
+    assert all(client.is_closed for client in created)
+    assert events == ["close", "sleep", "close", "sleep", "close"]
+    assert engine.base_delay <= delays[0] <= engine.base_delay * 1.25
+    assert engine.base_delay * 2 <= delays[1] <= engine.base_delay * 2 * 1.25
+
+
+@pytest.mark.parametrize("failure", ["status", "connect"])
+async def test_injected_client_stays_open_through_retry_backoff(
+    monkeypatch: pytest.MonkeyPatch,
+    failure: str,
+) -> None:
+    attempts = 0
+    events: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            if failure == "connect":
+                raise httpx.ConnectError("connection refused")
+            return httpx.Response(500, json={"error": "transient"})
+        return httpx.Response(200, json=_openai_json("recovered"))
+
+    class TrackingClient(httpx.AsyncClient):
+        async def aclose(self) -> None:
+            events.append("close")
+            await super().aclose()
+
+    injected = TrackingClient(transport=httpx.MockTransport(handler))
+
+    def forbidden(*args: Any, **kwargs: Any) -> httpx.AsyncClient:
+        raise AssertionError("engine created a client while an http_client was injected")
+
+    monkeypatch.setattr(httpx, "AsyncClient", forbidden)
+    real_sleep = asyncio.sleep
+
+    async def observing_sleep(delay: float) -> None:
+        events.append("sleep")
+        assert injected.is_closed is False
+        assert "close" not in events
+        await real_sleep(0)
+
+    monkeypatch.setattr(asyncio, "sleep", observing_sleep)
+    engine = OpenAIEngine(api_key=API_KEY, http_client=injected)
+    engine.base_delay = 0.2
+    engine.max_retries = 1
+    try:
+        result = await engine.generate_turn_async(_agent(), _history())
+        assert result.text == "recovered"
+        assert attempts == 2
+        assert events == ["sleep"]
+        assert injected.is_closed is False
+    finally:
+        if not injected.is_closed:
+            await injected.aclose()
+    assert events == ["sleep", "close"]
+
+
+@pytest.mark.parametrize(
+    ("failure", "expected"),
+    [
+        ("status", ProviderError),
+        ("connect", ProviderError),
+        ("runtime", RuntimeError),
+    ],
+)
+async def test_failed_fallback_attempt_closes_its_client_without_sleeping(
+    monkeypatch: pytest.MonkeyPatch,
+    failure: str,
+    expected: type[BaseException],
+) -> None:
+    events: list[str] = []
+    created: list[httpx.AsyncClient] = []
+    sleeps: list[float] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if failure == "connect":
+            raise httpx.ConnectError("connection refused")
+        if failure == "runtime":
+            raise RuntimeError("boom")
+        return httpx.Response(400, json={"error": "bad"})
+
+    _record_fallback_clients(monkeypatch, handler, events, created)
+    real_sleep = asyncio.sleep
+
+    async def observing_sleep(delay: float) -> None:
+        sleeps.append(delay)
+        await real_sleep(0)
+
+    monkeypatch.setattr(asyncio, "sleep", observing_sleep)
+    engine = OpenAIEngine(api_key=API_KEY)
+    engine.max_retries = 0
+    with pytest.raises(expected):
+        await engine.generate_turn_async(_agent(), _history())
+
+    assert sleeps == []
+    assert events == ["close"]
+    assert len(created) == 1
+    assert created[0].is_closed is True
+
+
+async def test_cancelled_fallback_attempt_closes_its_client(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    events: list[str] = []
+    created: list[httpx.AsyncClient] = []
+    entered = asyncio.Event()
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        entered.set()
+        await asyncio.Event().wait()
+        return httpx.Response(200, json=_openai_json("nope"))
+
+    _record_fallback_clients(monkeypatch, handler, events, created)
+    engine = OpenAIEngine(api_key=API_KEY)
+    task = asyncio.create_task(engine.generate_turn_async(_agent(), _history()))
+    await asyncio.wait_for(entered.wait(), timeout=5)
+    assert len(created) == 1
+    assert created[0].is_closed is False
+    assert events == []
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert events == ["close"]
+    assert created[0].is_closed is True
+
+
+async def test_cancelling_backoff_leaves_the_fallback_client_already_closed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    events: list[str] = []
+    created: list[httpx.AsyncClient] = []
+    sleeping = asyncio.Event()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(500, json={"error": "transient"})
+
+    _record_fallback_clients(monkeypatch, handler, events, created)
+    real_sleep = asyncio.sleep
+
+    async def observing_sleep(delay: float) -> None:
+        events.append("sleep")
+        sleeping.set()
+        await real_sleep(delay)
+
+    monkeypatch.setattr(asyncio, "sleep", observing_sleep)
+    engine = OpenAIEngine(api_key=API_KEY)
+    engine.base_delay = 30.0
+    engine.max_retries = 1
+    task = asyncio.create_task(engine.generate_turn_async(_agent(), _history()))
+    await asyncio.wait_for(sleeping.wait(), timeout=5)
+    assert events == ["close", "sleep"]
+    assert len(created) == 1
+    assert created[0].is_closed is True
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert events == ["close", "sleep"]
+    assert len(created) == 1
+    assert created[0].is_closed is True
