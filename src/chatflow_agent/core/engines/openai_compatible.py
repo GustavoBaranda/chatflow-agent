@@ -420,6 +420,10 @@ class OpenAIEngine(BaseEngine):
             # response body on the exception object. Raising after the except block with
             # ``from None`` ensures neither ``__cause__`` nor ``__context__`` retains them.
             failure: ProviderError | None = None
+            # Set when this attempt should be retried. The wait happens after the finally
+            # block, so a fallback client is closed (and a pooled client already released)
+            # before asyncio.sleep.
+            retry_delay: float | None = None
             try:
                 # Never follow redirects, even on an injected client configured to:
                 # the credential must not be replayed to whatever host a 3xx names.
@@ -465,26 +469,26 @@ class OpenAIEngine(BaseEngine):
                         logger.warning(
                             f"{self.provider.upper()} returned HTTP {resp.status_code}. Retrying in {delay:.2f}s (attempt {retries + 1}/{self.max_retries})..."
                         )
-                        await asyncio.sleep(delay)
-                        retries += 1
-                        continue
-                    raise ProviderError(
-                        f"{self.provider.upper()} API request failed ({resp.status_code}): "
-                        f"{_sanitize_error_body(resp.text, self._secrets())}"
-                    )
+                        retry_delay = delay
+                    else:
+                        raise ProviderError(
+                            f"{self.provider.upper()} API request failed ({resp.status_code}): "
+                            f"{_sanitize_error_body(resp.text, self._secrets())}"
+                        )
 
-                if resp.status_code >= 400:
+                if retry_delay is None and resp.status_code >= 400:
                     raise ProviderError(
                         f"{self.provider.upper()} API request failed ({resp.status_code}): "
                         f"{_sanitize_error_body(resp.text, self._secrets())}"
                     )
-                try:
-                    data = resp.json()
-                except ValueError as err:
-                    failure = ProviderError(
-                        f"{self.provider.upper()} returned a malformed response: "
-                        f"{self._redact(_describe(err))}"
-                    )
+                if retry_delay is None and resp.status_code < 400:
+                    try:
+                        data = resp.json()
+                    except ValueError as err:
+                        failure = ProviderError(
+                            f"{self.provider.upper()} returned a malformed response: "
+                            f"{self._redact(_describe(err))}"
+                        )
             except asyncio.TimeoutError:
                 failure = ProviderError(
                     f"{self.provider.upper()} API request timed out after "
@@ -499,12 +503,11 @@ class OpenAIEngine(BaseEngine):
                     logger.warning(
                         f"{self.provider.upper()} connect error ({type(net_err).__name__}): {reason}. Retrying in {delay:.2f}s..."
                     )
-                    await asyncio.sleep(delay)
-                    retries += 1
-                    continue
-                failure = ProviderError(
-                    f"{self.provider.upper()} connection error ({type(net_err).__name__}): {reason}"
-                )
+                    retry_delay = delay
+                else:
+                    failure = ProviderError(
+                        f"{self.provider.upper()} connection error ({type(net_err).__name__}): {reason}"
+                    )
             except httpx.RequestError as err:
                 failure = ProviderError(
                     f"{self.provider.upper()} connection error ({type(err).__name__}): "
@@ -520,6 +523,10 @@ class OpenAIEngine(BaseEngine):
 
             if failure is not None:
                 raise failure from None
+            if retry_delay is not None:
+                await asyncio.sleep(retry_delay)
+                retries += 1
+                continue
             break
 
         if not isinstance(data, dict):
