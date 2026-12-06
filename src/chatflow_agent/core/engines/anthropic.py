@@ -35,6 +35,8 @@ from chatflow_agent.core.engines.openai_compatible import (
     _lowercase_schema_types,
     _resolve_api_key,
     _validate_attempt_timeout_seconds,
+    _validate_max_retries,
+    _validate_retry_delay,
 )
 from chatflow_agent.core.json_codec import encode_tool_content
 from chatflow_agent.exceptions import ConfigurationError, ProviderError
@@ -69,6 +71,9 @@ class AnthropicEngine(BaseEngine):
         *,
         max_tokens: int = 4096,
         attempt_timeout_seconds: float | None = None,
+        max_retries: int = 3,
+        base_delay: float = 1.0,
+        max_delay: float = 10.0,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         # ANTHROPIC_API_KEY goes only to the official endpoint; proxies, gateways
@@ -87,9 +92,9 @@ class AnthropicEngine(BaseEngine):
                 f"AnthropicEngine max_tokens must be a positive int, got {max_tokens!r}."
             )
         self.max_tokens = max_tokens
-        self.max_retries = 3
-        self.base_delay = 1.0
-        self.max_delay = 10.0
+        self.max_retries = _validate_max_retries(max_retries)
+        self.base_delay = _validate_retry_delay("base_delay", base_delay)
+        self.max_delay = _validate_retry_delay("max_delay", max_delay)
         self._external_client = http_client
 
     def _secrets(self) -> list[str]:

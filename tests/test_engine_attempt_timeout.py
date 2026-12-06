@@ -192,6 +192,9 @@ def test_attempt_timeout_seconds_is_keyword_only_and_defaults_to_none() -> None:
         "timeout",
         "http_client",
         "attempt_timeout_seconds",
+        "max_retries",
+        "base_delay",
+        "max_delay",
     ]
     assert openai_params["attempt_timeout_seconds"].kind is inspect.Parameter.KEYWORD_ONLY
     assert openai_params["attempt_timeout_seconds"].default is None
@@ -206,6 +209,9 @@ def test_attempt_timeout_seconds_is_keyword_only_and_defaults_to_none() -> None:
         "http_client",
         "max_tokens",
         "attempt_timeout_seconds",
+        "max_retries",
+        "base_delay",
+        "max_delay",
     ]
     assert anthropic_params["attempt_timeout_seconds"].kind is inspect.Parameter.KEYWORD_ONLY
     assert anthropic_params["attempt_timeout_seconds"].default is None
