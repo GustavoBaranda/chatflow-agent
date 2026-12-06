@@ -26,8 +26,12 @@ from chatflow_agent.core._redaction import (
 )
 from chatflow_agent.core.engines._http_pool import _lent_pool
 from chatflow_agent.core.engines.base import BaseEngine, EngineTurnResult, system_prompt
+from chatflow_agent.core.engines.openai_compatible import (
+    _validate_max_retries,
+    _validate_retry_delay,
+)
 from chatflow_agent.core.json_codec import json_default_coercing as _json_default
-from chatflow_agent.exceptions import ProviderError
+from chatflow_agent.exceptions import ConfigurationError, ProviderError
 from chatflow_agent.types import Message, Role, ToolCall
 
 logger = logging.getLogger("chatflow_agent.engine.gemini")
@@ -98,6 +102,21 @@ def _client_creation_failed(err: Exception) -> ProviderError:
 def _describe(err: BaseException) -> str:
     """Error text for messages; some exceptions (e.g. timeouts) have an empty str()."""
     return str(err) or type(err).__name__
+
+
+def _validate_timeout_seconds(value: object) -> float:
+    """Reject bools, non-numbers, non-positive values, and non-finite timeouts."""
+    seconds = math.nan
+    if not isinstance(value, bool) and isinstance(value, (int, float)):
+        try:
+            seconds = float(value)
+        except (OverflowError, TypeError, ValueError):
+            seconds = math.nan
+    if not math.isfinite(seconds) or seconds <= 0:
+        raise ConfigurationError(
+            f"timeout_seconds must be a finite number of seconds > 0 (not a bool), got {value!r}."
+        )
+    return seconds
 
 
 def _clean_key(value: str | None) -> str | None:
@@ -199,10 +218,10 @@ class GeminiEngine(BaseEngine):
             or _clean_key(os.environ.get("GEMINI_API_KEY"))
             or _clean_key(os.environ.get("GOOGLE_API_KEY"))
         )
-        self.timeout_seconds = timeout_seconds
-        self.max_retries = max_retries
-        self.base_delay = base_delay
-        self.max_delay = max_delay
+        self.timeout_seconds = _validate_timeout_seconds(timeout_seconds)
+        self.max_retries = _validate_max_retries(max_retries)
+        self.base_delay = _validate_retry_delay("base_delay", base_delay)
+        self.max_delay = _validate_retry_delay("max_delay", max_delay)
         self.api_key_in_query = api_key_in_query
         self._external_client = http_client
 
