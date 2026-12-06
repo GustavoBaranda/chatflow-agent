@@ -418,7 +418,9 @@ async def test_failed_rollback_is_reported_as_such_not_as_a_rolled_back_timeout(
             await bounded(runner.run_async("s", "stuck", turn_timeout=0.2))
     assert not isinstance(raised.value, asyncio.TimeoutError)  # never reported as a timeout
     assert "Rolling back the failed turn of session 's' failed" in caplog.text
-    assert rows(db, "s") == ["stuck"]  # what really is stored: the rollback did not happen
+    # The user row was only buffered. A failed restore leaves the previous commit,
+    # which is empty, rather than a half-written turn.
+    assert rows(db, "s") == []
 
 
 # ---------------------------------------------------------------- 16 / R5: queue limit
