@@ -24,6 +24,7 @@ from chatflow_agent.core._redaction import (
 from chatflow_agent.core._redaction import (
     validate_header_secret as _validate_header_secret,
 )
+from chatflow_agent.core.engines._http_pool import _ClientPool, _lent_pool
 from chatflow_agent.core.engines.base import (
     BaseEngine,
     EngineTurnResult,
@@ -196,15 +197,29 @@ class AnthropicEngine(BaseEngine):
         retries = 0
         while True:
             client_failure: ProviderError | None = None
+            pooled_pool: _ClientPool | None = None
             client: httpx.AsyncClient | None = self._external_client
             if client is None:
-                try:
-                    client = httpx.AsyncClient(timeout=self.timeout)
-                except Exception as err:
-                    client_failure = ProviderError(
-                        "Anthropic HTTP client could not be created "
-                        f"({type(err).__name__}). Check proxy and TLS environment variables."
-                    )
+                pool = _lent_pool.get()
+                if pool is not None and pool.loop is asyncio.get_running_loop():
+                    try:
+                        client = pool.acquire()
+                    except Exception as err:
+                        client_failure = ProviderError(
+                            "Anthropic HTTP client could not be created "
+                            f"({type(err).__name__}). Check proxy and TLS environment variables."
+                        )
+                    else:
+                        if client is not None:
+                            pooled_pool = pool
+                if client_failure is None and client is None:
+                    try:
+                        client = httpx.AsyncClient(timeout=self.timeout)
+                    except Exception as err:
+                        client_failure = ProviderError(
+                            "Anthropic HTTP client could not be created "
+                            f"({type(err).__name__}). Check proxy and TLS environment variables."
+                        )
             if client_failure is not None:
                 raise client_failure from None
             assert client is not None
@@ -216,15 +231,24 @@ class AnthropicEngine(BaseEngine):
             try:
                 # Never follow redirects, even on an injected client configured to:
                 # httpx keeps x-api-key on cross-origin redirects.
-                request_coro = client.post(
-                    url, json=payload, headers=headers, follow_redirects=False
-                )
-                if self.attempt_timeout_seconds is not None:
-                    resp = await asyncio.wait_for(
-                        request_coro, timeout=self.attempt_timeout_seconds
-                    )
-                else:
-                    resp = await request_coro
+                try:
+                    post_kwargs: dict[str, Any] = {
+                        "json": payload,
+                        "headers": headers,
+                        "follow_redirects": False,
+                    }
+                    if pooled_pool is not None:
+                        post_kwargs["timeout"] = self.timeout
+                    request_coro = client.post(url, **post_kwargs)
+                    if self.attempt_timeout_seconds is not None:
+                        resp = await asyncio.wait_for(
+                            request_coro, timeout=self.attempt_timeout_seconds
+                        )
+                    else:
+                        resp = await request_coro
+                finally:
+                    if pooled_pool is not None:
+                        pooled_pool.release()
                 if 300 <= resp.status_code < 400:
                     raise ProviderError(
                         f"Anthropic API request was redirected (HTTP {resp.status_code}). "
@@ -301,7 +325,7 @@ class AnthropicEngine(BaseEngine):
                     f"Anthropic request URL is invalid: {self._redact(_describe(err))}"
                 )
             finally:
-                if not self._external_client:
+                if self._external_client is None and pooled_pool is None:
                     await client.aclose()
 
             if failure is not None:

@@ -306,7 +306,7 @@ The provided channels inherit from [`BaseChannel`](../src/chatflow_agent/channel
 
 - **Runner Connection Pooling (`async with runner:`):**
   - Entering `async with runner:` opens a reference-counted [`_ClientPool`](../src/chatflow_agent/core/engines/_http_pool.py) scoped to the running event loop.
-  - While open, `Runner` lends this pool via the `_lent_pool` `ContextVar` to `GeminiEngine` and `OpenAIEngine` turns that do not have a custom `http_client`, reusing TCP/TLS connections across turns.
+  - While open, `Runner` lends this pool via the `_lent_pool` `ContextVar` to `GeminiEngine`, `OpenAIEngine`, and `AnthropicEngine` turns that do not have a custom `http_client`, reusing TCP/TLS connections across turns.
   - Exiting the outermost `async with runner:` block on that loop calls `pool.stop_lending()` and `await pool.aclose()`, waiting for any in-flight requests to finish before closing the underlying `httpx.AsyncClient`.
 - **Synchronous Wrapper (`Runner.run()`):**
   - Runs a single turn on its own event loop inside an `async with runner:` scope.
