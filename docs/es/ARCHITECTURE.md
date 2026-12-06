@@ -306,7 +306,7 @@ Los canales provistos heredan de [`BaseChannel`](../../src/chatflow_agent/channe
 
 - **Pool de Conexiones del Runner (`async with runner:`):**
   - Entrar en `async with runner:` abre un [`_ClientPool`](../../src/chatflow_agent/core/engines/_http_pool.py) con conteo de referencias asociado al bucle de eventos en ejecución.
-  - Mientras permanece abierto, `Runner` presta este pool mediante la `ContextVar` `_lent_pool` a los turnos de `GeminiEngine` y `OpenAIEngine` que no posean un `http_client` personalizado, reutilizando las conexiones TCP/TLS entre turnos.
+  - Mientras permanece abierto, `Runner` presta este pool mediante la `ContextVar` `_lent_pool` a los turnos de `GeminiEngine`, `OpenAIEngine` y `AnthropicEngine` que no posean un `http_client` personalizado, reutilizando las conexiones TCP/TLS entre turnos.
   - Al salir del bloque `async with runner:` más externo en ese bucle, se invoca `pool.stop_lending()` y `await pool.aclose()`, esperando a que terminen las peticiones en vuelo antes de cerrar el `httpx.AsyncClient` subyacente.
 - **Wrapper Síncrono (`Runner.run()`):**
   - Ejecuta un único turno en su propio bucle de eventos dentro de un ámbito `async with runner:`.
