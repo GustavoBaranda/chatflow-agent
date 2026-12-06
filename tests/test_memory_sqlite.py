@@ -5,6 +5,7 @@ import threading
 from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -245,6 +246,17 @@ async def test_sqlite_handoff_context_updates_reach_tools_and_survive_restart(
     db_path = tmp_path / "handoff_context.db"
     store1 = SQLiteSessionStore(db_path=db_path)
     observed_context: dict[str, str] = {}
+    # The running turn buffers handoff metadata until commit_turn(). A fresh
+    # get_or_create() mid-turn reloads the previous commit and would not see it.
+    turn_contexts: list[Any] = []
+    original_get_or_create = store1.get_or_create
+
+    def watching_get_or_create(*args: Any, **kwargs: Any) -> Any:
+        context = original_get_or_create(*args, **kwargs)
+        turn_contexts.append(context)
+        return context
+
+    store1.get_or_create = watching_get_or_create  # type: ignore[method-assign]
 
     @triage.tool
     def transfer_with_context() -> Handoff:
@@ -255,7 +267,7 @@ async def test_sqlite_handoff_context_updates_reach_tools_and_survive_restart(
 
     @billing.tool
     def get_customer_context() -> dict[str, str]:
-        session = store1.get_or_create("customer_101", default_agent=triage)
+        session = turn_contexts[-1]
         context = {
             "customer_id": session.metadata["customer_id"],
             "customer_tier": session.metadata["customer_tier"],
@@ -654,18 +666,20 @@ async def test_runner_turn_on_file_sqlite_coalesces_get_or_create_and_refresh(
         monkeypatch.setattr("chatflow_agent.core.memory.sqlite3.connect", tracing_connect)
         monkeypatch.setattr(SQLiteSessionContext, "refresh", forbid_refresh)
 
-        # Turn without metadata: 1 (get_or_create) + 1 (user msg) + 1 (model msg) = 3 connections
+        # Turn without metadata: 1 (get_or_create) + 1 (commit_turn) = 2 connections.
+        # The user and model rows stay in memory until the turn succeeds.
         res_no_meta = await runner.run_async("s1", "hello")
         assert res_no_meta.content == "reply 2"
-        assert len(connect_sql) == 3
+        assert len(connect_sql) == 2
         # Connection #1 opens a write transaction with INSERT ... ON CONFLICT DO NOTHING before SELECTs
         assert any(s.upper().startswith("INSERT INTO CHATFLOW_SESSIONS") for s in connect_sql[0])
+        assert any("INSERT INTO chatflow_messages" in s for s in connect_sql[1])
 
-        # Turn with metadata: 1 (get_or_create) + 1 (update_metadata) + 1 (user) + 1 (model) = 4
+        # Turn with metadata: still 2. The metadata merge is part of commit_turn.
         connect_sql.clear()
         res_meta = await runner.run_async("s1", "world", metadata={"channel": "tg"})
         assert res_meta.content == "reply 3"
-        assert len(connect_sql) == 4
+        assert len(connect_sql) == 2
 
     with SQLiteSessionStore(db_path=db_path) as check_store:
         loaded = check_store.get("s1")

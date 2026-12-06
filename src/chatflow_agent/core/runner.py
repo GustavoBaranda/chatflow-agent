@@ -698,6 +698,12 @@ class Runner:
                     turn_timeout, self._execute_turn(session, user_message, metadata), _TurnTimeout
                 )
 
+    async def _commit_turn(self, session: SessionContext) -> None:
+        """Persist a buffered SQLite turn. Other stores have nothing to commit."""
+        commit = getattr(session, "commit_turn", None)
+        if callable(commit):
+            await _run_blocking(self.session_store, commit)
+
     async def _execute_turn(
         self,
         session: SessionContext,
@@ -890,6 +896,7 @@ class Runner:
                             session.add_message, Message(role=Role.MODEL, content=final_text)
                         ),
                     )
+                    await self._commit_turn(session)
 
                     return AgentResponse(
                         content=final_text,
@@ -908,6 +915,7 @@ class Runner:
                     session.add_message, Message(role=Role.MODEL, content=fallback_text)
                 ),
             )
+            await self._commit_turn(session)
             return AgentResponse(
                 content=fallback_text,
                 active_agent_name=session.active_agent.name,
