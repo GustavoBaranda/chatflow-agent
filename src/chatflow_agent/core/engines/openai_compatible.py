@@ -227,6 +227,30 @@ def _validate_attempt_timeout_seconds(value: float | None) -> float | None:
     return float(value)
 
 
+def _validate_max_retries(value: object) -> int:
+    """Reject bools and any value that is not an integer >= 0."""
+    if type(value) is not int or value < 0:
+        raise ConfigurationError(
+            f"max_retries must be an integer >= 0 (not a bool), got {value!r}."
+        )
+    return value
+
+
+def _validate_retry_delay(name: str, value: object) -> float:
+    """Reject bools, non-numbers, negatives, and non-finite retry delays."""
+    seconds = math.inf
+    if not isinstance(value, bool) and isinstance(value, (int, float)):
+        try:
+            seconds = float(value)
+        except (OverflowError, TypeError, ValueError):
+            seconds = math.inf
+    if not math.isfinite(seconds) or seconds < 0:
+        raise ConfigurationError(
+            f"{name} must be a finite number of seconds >= 0 (not a bool), got {value!r}."
+        )
+    return seconds
+
+
 class OpenAIEngine(BaseEngine):
     """Universal OpenAI-compatible API engine powered by async httpx."""
 
@@ -239,6 +263,9 @@ class OpenAIEngine(BaseEngine):
         http_client: httpx.AsyncClient | None = None,
         *,
         attempt_timeout_seconds: float | None = None,
+        max_retries: int = 3,
+        base_delay: float = 1.0,
+        max_delay: float = 10.0,
     ) -> None:
         provider_key = provider.lower().strip()
         preset = PROVIDER_PRESETS.get(provider_key, {})
@@ -277,9 +304,9 @@ class OpenAIEngine(BaseEngine):
             )
         self.timeout = timeout
         self.attempt_timeout_seconds = _validate_attempt_timeout_seconds(attempt_timeout_seconds)
-        self.max_retries = 3
-        self.base_delay = 1.0
-        self.max_delay = 10.0
+        self.max_retries = _validate_max_retries(max_retries)
+        self.base_delay = _validate_retry_delay("base_delay", base_delay)
+        self.max_delay = _validate_retry_delay("max_delay", max_delay)
         self._external_client = http_client
 
     def _secrets(self) -> list[str]:
