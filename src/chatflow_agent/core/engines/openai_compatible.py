@@ -625,6 +625,11 @@ class OpenAIEngine(BaseEngine):
                     f"{self.provider.upper()} returned a malformed response: "
                     "a tool call's function name is not a string"
                 )
+            if not func_name.strip():
+                raise ProviderError(
+                    f"{self.provider.upper()} returned a malformed response: "
+                    "a tool call's function name is empty"
+                )
             raw_args = func_data.get("arguments", "{}")
 
             parsed_args: dict[str, Any] = {}

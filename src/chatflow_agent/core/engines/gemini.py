@@ -553,8 +553,10 @@ def _parse_function_call(function_call: Any) -> ToolCall:
     if not isinstance(function_call, dict):
         raise _malformed("'functionCall' is not an object")
     name = function_call.get("name")
-    if name is not None and not isinstance(name, str):
+    if not isinstance(name, str):
         raise _malformed("'functionCall.name' is not a string")
+    if not name.strip():
+        raise _malformed("'functionCall.name' is empty")
     args = function_call.get("args")
     if args is not None and not isinstance(args, dict):
         raise _malformed("'functionCall.args' is not an object")
@@ -569,7 +571,7 @@ def _parse_function_call(function_call: Any) -> ToolCall:
         call_id = raw_id
     return ToolCall(
         id=call_id,
-        name=name or "",
+        name=name,
         args=dict(args or {}),
     )
 
