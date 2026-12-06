@@ -5,6 +5,7 @@ import contextvars
 import copy
 import json
 import logging
+import math
 import sqlite3
 import threading
 import uuid
@@ -19,7 +20,7 @@ from typing import Any, TypeVar, cast
 
 from chatflow_agent.core.agent import Agent
 from chatflow_agent.core.json_codec import dumps_json
-from chatflow_agent.exceptions import SessionDeletedError
+from chatflow_agent.exceptions import ConfigurationError, SessionDeletedError
 from chatflow_agent.types import Message, Role
 
 logger = logging.getLogger("chatflow_agent.memory")
@@ -27,6 +28,27 @@ logger = logging.getLogger("chatflow_agent.memory")
 # Canonical Single Source of Truth for message deduplication TTL
 DEFAULT_DEDUP_TTL_HOURS: int = 192  # 8 days (exceeds Meta's 7-day webhook retry window)
 DEFAULT_DEDUP_TTL_SECONDS: float = float(DEFAULT_DEDUP_TTL_HOURS * 3600)
+# SQLite's datetime() modifier stops working above about 1e8 hours. 1_000_000 stays valid.
+_MAX_DEDUP_TTL_HOURS = 1_000_000
+
+
+def _validate_dedup_ttl_hours(value: object) -> int | float:
+    """Reject anything that is not a finite number of hours in ``(0, 1_000_000]``.
+
+    The returned object is the caller's value, not a converted ``float``.
+    """
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ConfigurationError(_dedup_ttl_hours_message(value))
+    if not math.isfinite(value) or not 0 < value <= _MAX_DEDUP_TTL_HOURS:
+        raise ConfigurationError(_dedup_ttl_hours_message(value))
+    return value
+
+
+def _dedup_ttl_hours_message(value: object) -> str:
+    return (
+        "dedup_ttl_hours must be a finite number of hours in the range "
+        f"(0, {_MAX_DEDUP_TTL_HOURS}] (not a bool), got {value!r}."
+    )
 
 # Worker threads per file-backed SQLiteSessionStore for calls made from async code.
 # Writes to one SQLite file are serialized anyway; a small private pool keeps a stalled
@@ -225,6 +247,7 @@ class SessionStore(BaseSessionStore):
             raise ValueError(
         f"default_max_turns must be a positive integer, got {default_max_turns}"
     )
+        dedup_ttl_hours = _validate_dedup_ttl_hours(dedup_ttl_hours)
         self._sessions: dict[str, SessionContext] = {}
         self.default_max_turns = default_max_turns
         self.dedup_ttl_hours = dedup_ttl_hours
@@ -873,6 +896,7 @@ class SQLiteSessionStore(BaseSessionStore):
         if isinstance(default_max_turns, bool) or default_max_turns <= 0:
             raise ValueError(
         f"default_max_turns must be a positive integer, got {default_max_turns}")
+        dedup_ttl_hours = _validate_dedup_ttl_hours(dedup_ttl_hours)
         self.db_path = str(db_path)
         self.default_max_turns = default_max_turns
         self.dedup_ttl_hours = dedup_ttl_hours
