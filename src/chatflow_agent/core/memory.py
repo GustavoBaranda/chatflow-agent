@@ -896,6 +896,9 @@ class SQLiteSessionContext(SessionContext):
         """Persist merged metadata before updating the in-memory state.
 
         During a ``Runner`` turn the merge stays in memory until ``commit_turn()``.
+        A direct write raises ``SessionDeletedError`` when the session row is already
+        gone, and memory is left unchanged. An empty ``updates`` returns before any
+        database call.
         """
         if not updates:
             return
@@ -905,7 +908,7 @@ class SQLiteSessionContext(SessionContext):
         updated_metadata = {**self.metadata, **updates}
         metadata_json = dumps_json(updated_metadata, what="Session metadata")
         with self._db() as conn:
-            conn.execute(
+            updated = conn.execute(
                 """
                 UPDATE chatflow_sessions
                 SET metadata_json = ?, updated_at = CURRENT_TIMESTAMP
@@ -913,6 +916,10 @@ class SQLiteSessionContext(SessionContext):
                 """,
                 (metadata_json, self.session_id),
             )
+            if updated.rowcount == 0:
+                raise SessionDeletedError(
+                    f"Session '{self.session_id}' was deleted; the metadata was not stored."
+                )
         super().update_metadata(updates)
 
     def set_active_agent(
@@ -923,6 +930,8 @@ class SQLiteSessionContext(SessionContext):
         """Switch active agent and persist the handoff state to SQLite.
 
         During a ``Runner`` turn the switch stays in memory until ``commit_turn()``.
+        A direct write raises ``SessionDeletedError`` when the session row is already
+        gone, and memory is left unchanged.
         """
         if self._journal_active:
             super().set_active_agent(agent, context_updates)
@@ -932,7 +941,7 @@ class SQLiteSessionContext(SessionContext):
             updated_metadata.update(context_updates)
         metadata_json = dumps_json(updated_metadata, what="Session metadata")
         with self._db() as conn:
-            conn.execute(
+            updated = conn.execute(
                 """
                 UPDATE chatflow_sessions
                 SET active_agent_name = ?, metadata_json = ?, updated_at = CURRENT_TIMESTAMP
@@ -940,6 +949,11 @@ class SQLiteSessionContext(SessionContext):
                 """,
                 (agent.name, metadata_json, self.session_id),
             )
+            if updated.rowcount == 0:
+                raise SessionDeletedError(
+                    f"Session '{self.session_id}' was deleted; "
+                    "the active agent was not stored."
+                )
         super().set_active_agent(agent, context_updates)
 
     def clear_history(self) -> None:
