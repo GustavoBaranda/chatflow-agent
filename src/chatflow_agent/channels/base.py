@@ -76,10 +76,19 @@ class BaseChannel(ABC):
         session_id: str,
         message: str,
         metadata: dict[str, Any] | None = None,
+        *,
+        turn_timeout: float | None = None,
     ) -> AgentResponse:
-        """Forward an incoming message to the attached runner asynchronously."""
+        """Forward an incoming message to the attached runner asynchronously.
+
+        ``turn_timeout`` is keyword-only and is passed to ``Runner.run_async()``.
+        ``None`` (the default) sets no limit here. ``WhatsAppChannel`` still applies
+        its own limits through the dispatch context when this argument is ``None``.
+        """
         runner = self._ensure_runner_attached()
-        return await runner.run_async(session_id, message, metadata=metadata)
+        return await runner.run_async(
+            session_id, message, metadata=metadata, turn_timeout=turn_timeout
+        )
 
     def dispatch(
         self,

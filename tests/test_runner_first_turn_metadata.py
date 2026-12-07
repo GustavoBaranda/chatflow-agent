@@ -64,14 +64,27 @@ class ReplyThenFailEngine(BaseEngine):
 
 
 class HandoffThenFailEngine(BaseEngine):
-    """Apply one handoff, then fail once its metadata is visible on the session."""
+    """Apply one handoff, then fail once its metadata is visible on the turn context.
+
+    ``store.get()`` during a SQLite turn reloads the previous commit. The handoff
+    metadata lives on the context ``get_or_create()`` returned until ``commit_turn()``.
+    """
 
     def __init__(self, store: Any, session_id: str) -> None:
         self.store = store
         self.session_id = session_id
         self.calls = 0
+        self.turn_sessions: list[Any] = []
         self.seen: dict[str, Any] | None = None
         self.seen_agent = ""
+        original = store.get_or_create
+
+        def watching(*args: Any, **kwargs: Any) -> Any:
+            context = original(*args, **kwargs)
+            self.turn_sessions.append(context)
+            return context
+
+        store.get_or_create = watching  # type: ignore[method-assign]
 
     async def generate_turn_async(self, agent: Agent, history: list[Any]) -> EngineTurnResult:
         self.calls += 1
@@ -79,8 +92,7 @@ class HandoffThenFailEngine(BaseEngine):
             return EngineTurnResult(
                 tool_calls=[ToolCall(id="call-1", name="transfer_ticket", args={})]
             )
-        session = self.store.get(self.session_id)
-        assert session is not None
+        session = self.turn_sessions[-1]
         self.seen = dict(session.metadata)
         self.seen_agent = session.active_agent.name
         raise ProviderError("simulated")

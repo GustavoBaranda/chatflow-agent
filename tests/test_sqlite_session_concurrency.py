@@ -388,13 +388,15 @@ async def test_rollback_check_and_revert_run_in_one_immediate_transaction(
     with pytest.raises(RuntimeError):
         await turn_b
 
+    # The failed turn never committed its user row, so rollback checks the checkpoint
+    # and does not delete it. A matching checkpoint is left byte-for-byte on disk.
     rollback = [t for t in traces if "BEGIN IMMEDIATE" in t]
     assert len(rollback) == 1
     statements = rollback[0]
     begin = statements.index("BEGIN IMMEDIATE")
     after = statements[begin + 1 :]
     assert any(s.startswith("SELECT id FROM chatflow_messages") for s in after)
-    assert any(s.startswith("DELETE FROM chatflow_messages") for s in after)
+    assert not any(s.startswith("DELETE FROM chatflow_messages") for s in after)
     assert after[-1] == "COMMIT"
     assert raw_rows(db) == [("user", "A"), ("model", "re:A")]
 

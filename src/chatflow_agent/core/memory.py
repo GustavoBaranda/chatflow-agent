@@ -5,6 +5,7 @@ import contextvars
 import copy
 import json
 import logging
+import math
 import sqlite3
 import threading
 import uuid
@@ -19,7 +20,11 @@ from typing import Any, TypeVar, cast
 
 from chatflow_agent.core.agent import Agent
 from chatflow_agent.core.json_codec import dumps_json
-from chatflow_agent.exceptions import SessionDeletedError
+from chatflow_agent.exceptions import (
+    ConfigurationError,
+    CrossLoopTurnError,
+    SessionDeletedError,
+)
 from chatflow_agent.types import Message, Role
 
 logger = logging.getLogger("chatflow_agent.memory")
@@ -27,6 +32,27 @@ logger = logging.getLogger("chatflow_agent.memory")
 # Canonical Single Source of Truth for message deduplication TTL
 DEFAULT_DEDUP_TTL_HOURS: int = 192  # 8 days (exceeds Meta's 7-day webhook retry window)
 DEFAULT_DEDUP_TTL_SECONDS: float = float(DEFAULT_DEDUP_TTL_HOURS * 3600)
+# SQLite's datetime() modifier stops working above about 1e8 hours. 1_000_000 stays valid.
+_MAX_DEDUP_TTL_HOURS = 1_000_000
+
+
+def _validate_dedup_ttl_hours(value: object) -> int | float:
+    """Reject anything that is not a finite number of hours in ``(0, 1_000_000]``.
+
+    The returned object is the caller's value, not a converted ``float``.
+    """
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ConfigurationError(_dedup_ttl_hours_message(value))
+    if not math.isfinite(value) or not 0 < value <= _MAX_DEDUP_TTL_HOURS:
+        raise ConfigurationError(_dedup_ttl_hours_message(value))
+    return value
+
+
+def _dedup_ttl_hours_message(value: object) -> str:
+    return (
+        "dedup_ttl_hours must be a finite number of hours in the range "
+        f"(0, {_MAX_DEDUP_TTL_HOURS}] (not a bool), got {value!r}."
+    )
 
 # Worker threads per file-backed SQLiteSessionStore for calls made from async code.
 # Writes to one SQLite file are serialized anyway; a small private pool keeps a stalled
@@ -63,6 +89,17 @@ class SessionContext:
         if self._lock is None:
             self._lock = asyncio.Lock()
         return self._lock
+
+    def _drop_idle_lock(self) -> None:
+        """Forget a free lock so the next event loop creates one bound to itself.
+
+        A task that waits on ``asyncio.Lock`` binds it to that loop. Reusing the same
+        object after the loop closes raises ``RuntimeError`` (``bound to a different
+        event loop``) on Python 3.10 through 3.13. A lock that is still held stays put.
+        """
+        lock = self._lock
+        if lock is None or not lock.locked():
+            self._lock = None
 
     def add_message(self, message: Message) -> None:
         """Append a message to the dialogue history and apply sliding window pruning."""
@@ -209,6 +246,11 @@ class SessionStore(BaseSessionStore):
 
     Deduplication covers Meta's 7-day retry window using an 8-day default TTL.
     Entries are capped at 10,000 and purged amortized every 5 minutes.
+
+    ``Runner`` turns for one session still share that session's ``asyncio.Lock`` and
+    therefore one event loop. A turn that arrives from another loop raises
+    ``CrossLoopTurnError`` instead of waiting. The session registry itself is not a
+    cross-thread lock for direct ``get`` / ``delete`` calls.
     """
 
     _DEDUP_TTL_SECONDS: float = DEFAULT_DEDUP_TTL_SECONDS
@@ -225,7 +267,13 @@ class SessionStore(BaseSessionStore):
             raise ValueError(
         f"default_max_turns must be a positive integer, got {default_max_turns}"
     )
+        dedup_ttl_hours = _validate_dedup_ttl_hours(dedup_ttl_hours)
         self._sessions: dict[str, SessionContext] = {}
+        # Loops currently inside Runner for each session: (loop, count). The threading
+        # lock covers only this map, never the turn itself. Entries are removed at count 0
+        # so a closed loop is not retained.
+        self._turn_loops_guard = threading.Lock()
+        self._turn_loops: dict[str, tuple[asyncio.AbstractEventLoop, int]] = {}
         self.default_max_turns = default_max_turns
         self.dedup_ttl_hours = dedup_ttl_hours
         self._dedup_ttl_seconds = dedup_ttl_hours * 3600.0
@@ -298,6 +346,39 @@ class SessionStore(BaseSessionStore):
     def get(self, session_id: str) -> SessionContext | None:
         """Fetch session by ID if it exists."""
         return self._sessions.get(session_id)
+
+    def _enter_session_loop(self, session_id: str, loop: asyncio.AbstractEventLoop) -> None:
+        """Count ``loop`` as using ``session_id``.
+
+        The same loop may enter more than once (tasks queue on the session's
+        ``asyncio.Lock``). A different loop raises ``CrossLoopTurnError`` immediately.
+        The guard is not held across ``await``.
+        """
+        with self._turn_loops_guard:
+            current = self._turn_loops.get(session_id)
+            if current is not None and current[0] is not loop:
+                raise CrossLoopTurnError(
+                    f"Session '{session_id}' is in use on another event loop. "
+                    "Wait until that turn finishes; one session cannot run on two "
+                    "event loops at once."
+                )
+            count = 0 if current is None else current[1]
+            self._turn_loops[session_id] = (loop, count + 1)
+
+    def _exit_session_loop(self, session_id: str, session: SessionContext | None) -> None:
+        """Release one claim. At zero, drop the map entry and any idle session lock."""
+        with self._turn_loops_guard:
+            current = self._turn_loops.get(session_id)
+            if current is None:
+                return
+            loop, count = current
+            count -= 1
+            if count > 0:
+                self._turn_loops[session_id] = (loop, count)
+                return
+            self._turn_loops.pop(session_id, None)
+            if session is not None:
+                session._drop_idle_lock()
 
     def delete(self, session_id: str) -> bool:
         """Remove a session from storage."""
@@ -397,9 +478,14 @@ class SQLiteSessionContext(SessionContext):
         self._owner = owner
         self._default_agent = default_agent if default_agent is not None else initial_agent
         self._lock_loop: asyncio.AbstractEventLoop | None = None
-        # Turn journal, active between refresh() and restore_history(): what this turn
-        # wrote, so a rollback can tell its own changes from other writers'.
+        # Turn journal, active between refresh() and restore_history()/commit_turn():
+        # what this turn wrote, so a rollback can tell its own changes from other writers'.
+        # While it is active, message, agent, metadata, and clear_history writes stay in
+        # memory and reach the file only in commit_turn().
         self._journal_active = False
+        self._deferred_checkpoint_history: list[Message] = []
+        self._deferred_checkpoint_agent: Agent = initial_agent
+        self._deferred_checkpoint_metadata: dict[str, Any] = {}
         self._checkpoint_row_ids: set[int] = set()
         self._turn_inserted_ids: list[int] = []
         self._turn_pruned_rows: dict[int, tuple[str, str | None, str]] = {}
@@ -408,6 +494,11 @@ class SQLiteSessionContext(SessionContext):
         # Session row as stored when the turn started, to recognise other writers' changes.
         self._checkpoint_agent_name: str | None = None
         self._checkpoint_metadata_json: str | None = None
+        # Messages appended while the journal is active, in append order, and whether
+        # clear_history() ran. commit_turn() inserts only the survivors unless a clear
+        # replaced the history.
+        self._turn_appended: list[Message] = []
+        self._turn_cleared_history = False
         if preloaded_history:
             self.history = list(preloaded_history)
 
@@ -486,6 +577,15 @@ class SQLiteSessionContext(SessionContext):
         self._turn_pruned_rows = {}
         self._turn_written_agent = None
         self._turn_written_metadata = None
+        self._remember_turn_checkpoint()
+
+    def _remember_turn_checkpoint(self) -> None:
+        """Copy the pre-turn state so a failed ``commit_turn()`` can restore it."""
+        self._deferred_checkpoint_history = list(self.history)
+        self._deferred_checkpoint_agent = self.active_agent
+        self._deferred_checkpoint_metadata = copy.deepcopy(self.metadata)
+        self._turn_appended = []
+        self._turn_cleared_history = False
 
     def _start_turn_from_loaded_state(self) -> None:
         """Activate the turn journal using the checkpoint state loaded by ``get_or_create()``."""
@@ -494,6 +594,7 @@ class SQLiteSessionContext(SessionContext):
         self._turn_pruned_rows = {}
         self._turn_written_agent = None
         self._turn_written_metadata = None
+        self._remember_turn_checkpoint()
 
     @contextmanager
     def _db(self) -> Generator[sqlite3.Connection, None, None]:
@@ -506,11 +607,16 @@ class SQLiteSessionContext(SessionContext):
                 yield conn
 
     def add_message(self, message: Message) -> None:
-        """Append message to memory, commit to SQLite, and enforce FIFO message pruning.
+        """Append message to memory and, outside a turn, commit it to SQLite.
 
-        Raises ``SessionDeletedError`` if the session was deleted meanwhile; nothing is
-        stored then, so a deleted session never receives messages from a running turn.
+        During a ``Runner`` turn the row stays in memory until ``commit_turn()``.
+        Outside a turn, raises ``SessionDeletedError`` if the session was deleted
+        meanwhile; nothing is stored then, so a deleted session never receives the message.
         """
+        if self._journal_active:
+            super().add_message(message)
+            self._turn_appended.append(message)
+            return
         previous_history = list(self.history)
         super().add_message(message)
         pruned_rows: dict[int, tuple[str, str | None, str]] = {}
@@ -607,12 +713,15 @@ class SQLiteSessionContext(SessionContext):
         """Restore a history snapshot in memory and persist it to SQLite.
 
         During a ``Runner`` turn (after ``refresh()``), checking for other writers and
-        rolling back happen in one ``BEGIN IMMEDIATE`` transaction:
+        rolling back happen in one ``BEGIN IMMEDIATE`` transaction. A turn that has not
+        committed yet leaves an unchanged checkpoint on disk as it is: the snapshot is not
+        rewritten, so row ids and ``created_at`` stay put.
 
         * If only this turn changed the session since its checkpoint (same message rows
           apart from its own, and the stored agent and metadata are still the ones it
-          started from or last wrote), the snapshot is written back in full. This also
-          restores rows pruned during the turn.
+          started from or last wrote), a turn that already wrote rows is written back in
+          full, which also restores rows it pruned. A turn that has not committed leaves
+          that matching checkpoint untouched.
         * Otherwise another writer changed the session meanwhile (another context of the
           same store, another store instance, process or thread, a reset or a delete).
           Only this turn's own changes are reverted and a warning is logged: rows, agent
@@ -624,55 +733,70 @@ class SQLiteSessionContext(SessionContext):
         Agent and metadata are compared by value: if another writer stores exactly the
         value this turn wrote, the change cannot be told apart from the turn's own.
 
-        Outside a turn, the snapshot is written back in full, as before.
+        Outside a turn, the snapshot is written back in full when the session row still
+        exists. A missing session is not recreated.
         """
         restored_agent = active_agent if active_agent is not None else self.active_agent
         restored_metadata = (
             copy.deepcopy(metadata) if metadata is not None else dict(self.metadata)
         )
         metadata_json = dumps_json(restored_metadata, what="Session metadata")
-        with self._db() as conn:
-            if not self._journal_active:
-                self._write_snapshot(conn, history, restored_agent.name, metadata_json)
-            else:
-                conn.execute("BEGIN IMMEDIATE")
-                row = conn.execute(
-                    "SELECT active_agent_name, metadata_json FROM chatflow_sessions WHERE session_id = ?",
-                    (self.session_id,),
-                ).fetchone()
-                current_ids = {
-                    r["id"]
-                    for r in conn.execute(
-                        "SELECT id FROM chatflow_messages WHERE session_id = ?",
+        try:
+            with self._db() as conn:
+                if not self._journal_active:
+                    row = conn.execute(
+                        "SELECT 1 FROM chatflow_sessions WHERE session_id = ?",
                         (self.session_id,),
-                    ).fetchall()
-                }
-                expected_ids = (self._checkpoint_row_ids - self._turn_pruned_rows.keys()) | set(
-                    self._turn_inserted_ids
-                )
-                expected_agent = (
-                    self._turn_written_agent
-                    if self._turn_written_agent is not None
-                    else self._checkpoint_agent_name
-                )
-                expected_metadata = (
-                    self._turn_written_metadata
-                    if self._turn_written_metadata is not None
-                    else self._checkpoint_metadata_json
-                )
-                if (
-                    row is not None
-                    and current_ids == expected_ids
-                    and row["active_agent_name"] == expected_agent
-                    and row["metadata_json"] == expected_metadata
-                ):
-                    self._write_snapshot(conn, history, restored_agent.name, metadata_json)
+                    ).fetchone()
+                    if row is not None:
+                        self._write_snapshot(conn, history, restored_agent.name, metadata_json)
                 else:
-                    self._revert_own_changes(
-                        conn, row, current_ids, restored_agent.name, metadata_json
+                    conn.execute("BEGIN IMMEDIATE")
+                    row = conn.execute(
+                        "SELECT active_agent_name, metadata_json FROM chatflow_sessions WHERE session_id = ?",
+                        (self.session_id,),
+                    ).fetchone()
+                    current_ids = {
+                        r["id"]
+                        for r in conn.execute(
+                            "SELECT id FROM chatflow_messages WHERE session_id = ?",
+                            (self.session_id,),
+                        ).fetchall()
+                    }
+                    expected_ids = (self._checkpoint_row_ids - self._turn_pruned_rows.keys()) | set(
+                        self._turn_inserted_ids
                     )
-        self._journal_active = False
-        super().restore_history(history, active_agent=active_agent, metadata=metadata)
+                    expected_agent = (
+                        self._turn_written_agent
+                        if self._turn_written_agent is not None
+                        else self._checkpoint_agent_name
+                    )
+                    expected_metadata = (
+                        self._turn_written_metadata
+                        if self._turn_written_metadata is not None
+                        else self._checkpoint_metadata_json
+                    )
+                    disk_untouched = (
+                        not self._turn_inserted_ids
+                        and not self._turn_pruned_rows
+                        and self._turn_written_agent is None
+                        and self._turn_written_metadata is None
+                    )
+                    if (
+                        row is not None
+                        and current_ids == expected_ids
+                        and row["active_agent_name"] == expected_agent
+                        and row["metadata_json"] == expected_metadata
+                    ):
+                        if not disk_untouched:
+                            self._write_snapshot(conn, history, restored_agent.name, metadata_json)
+                    else:
+                        self._revert_own_changes(
+                            conn, row, current_ids, restored_agent.name, metadata_json
+                        )
+            super().restore_history(history, active_agent=active_agent, metadata=metadata)
+        finally:
+            self._journal_active = False
 
     def _write_snapshot(
         self,
@@ -769,8 +893,14 @@ class SQLiteSessionContext(SessionContext):
             )
 
     def update_metadata(self, updates: dict[str, Any]) -> None:
-        """Persist merged metadata before updating the in-memory state."""
+        """Persist merged metadata before updating the in-memory state.
+
+        During a ``Runner`` turn the merge stays in memory until ``commit_turn()``.
+        """
         if not updates:
+            return
+        if self._journal_active:
+            super().update_metadata(updates)
             return
         updated_metadata = {**self.metadata, **updates}
         metadata_json = dumps_json(updated_metadata, what="Session metadata")
@@ -783,8 +913,6 @@ class SQLiteSessionContext(SessionContext):
                 """,
                 (metadata_json, self.session_id),
             )
-        if self._journal_active:
-            self._turn_written_metadata = metadata_json
         super().update_metadata(updates)
 
     def set_active_agent(
@@ -792,7 +920,13 @@ class SQLiteSessionContext(SessionContext):
         agent: Agent,
         context_updates: dict[str, Any] | None = None,
     ) -> None:
-        """Switch active agent and persist the handoff state to SQLite."""
+        """Switch active agent and persist the handoff state to SQLite.
+
+        During a ``Runner`` turn the switch stays in memory until ``commit_turn()``.
+        """
+        if self._journal_active:
+            super().set_active_agent(agent, context_updates)
+            return
         updated_metadata = dict(self.metadata)
         if context_updates:
             updated_metadata.update(context_updates)
@@ -806,13 +940,19 @@ class SQLiteSessionContext(SessionContext):
                 """,
                 (agent.name, metadata_json, self.session_id),
             )
-        if self._journal_active:
-            self._turn_written_agent = agent.name
-            self._turn_written_metadata = metadata_json
         super().set_active_agent(agent, context_updates)
 
     def clear_history(self) -> None:
-        """Reset conversation dialogue history in memory and database."""
+        """Reset conversation dialogue history in memory and database.
+
+        During a ``Runner`` turn only the memory is cleared; ``commit_turn()`` writes
+        that result, including a history emptied and then extended again.
+        """
+        if self._journal_active:
+            self._turn_cleared_history = True
+            self._turn_appended.clear()
+            super().clear_history()
+            return
         super().clear_history()
         with self._db() as conn:
             conn.execute("DELETE FROM chatflow_messages WHERE session_id = ?", (self.session_id,))
@@ -825,6 +965,112 @@ class SQLiteSessionContext(SessionContext):
                 (self.active_agent.name, self.session_id),
             )
 
+    def commit_turn(self) -> None:
+        """Write the buffered turn in one transaction, or restore the checkpoint.
+
+        No-op outside a ``Runner`` turn. On success the session row is updated before
+        any message change. Without ``clear_history()`` during the turn, only messages
+        added since the checkpoint are inserted, then the same ``max_turns`` prune as
+        ``add_message()`` drops older non-system rows. Earlier rows keep their ``id``
+        and ``created_at``. A turn that called ``clear_history()`` deletes the previous
+        messages and inserts the history written after that clear. On any failure the
+        transaction rolls back, memory returns to the checkpoint, and the journal is
+        left inactive.
+        """
+        if not self._journal_active:
+            return
+        try:
+            self._commit_deferred_turn()
+        except BaseException:
+            self._fail_deferred_turn()
+            raise
+        else:
+            self._journal_active = False
+
+    def _fail_deferred_turn(self) -> None:
+        """Restore the checkpoint and clear the journal even if restoration fails."""
+        try:
+            self.restore_history(
+                list(self._deferred_checkpoint_history),
+                active_agent=self._deferred_checkpoint_agent,
+                metadata=copy.deepcopy(self._deferred_checkpoint_metadata),
+            )
+        finally:
+            self._journal_active = False
+
+    def _commit_deferred_turn(self) -> None:
+        """Commit agent, metadata, and this turn's message delta, session row first."""
+        metadata_json = dumps_json(self.metadata, what="Session metadata")
+        agent_name = self.active_agent.name
+        cleared = self._turn_cleared_history
+        if cleared:
+            messages = list(self.history)
+        else:
+            kept = {id(message) for message in self.history}
+            messages = [message for message in self._turn_appended if id(message) in kept]
+        with self._db() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            updated = conn.execute(
+                """
+                UPDATE chatflow_sessions
+                SET active_agent_name = ?, metadata_json = ?, updated_at = CURRENT_TIMESTAMP
+                WHERE session_id = ?
+                """,
+                (agent_name, metadata_json, self.session_id),
+            )
+            if updated.rowcount != 1:
+                raise SessionDeletedError(
+                    f"Session '{self.session_id}' was deleted; the message was not stored."
+                )
+            if cleared:
+                conn.execute(
+                    "DELETE FROM chatflow_messages WHERE session_id = ?",
+                    (self.session_id,),
+                )
+            if messages:
+                conn.executemany(
+                    """
+                    INSERT INTO chatflow_messages (session_id, role, content, message_json)
+                    VALUES (?, ?, ?, ?)
+                    """,
+                    [
+                        (
+                            self.session_id,
+                            message.role.value,
+                            message.content,
+                            message.model_dump_json(),
+                        )
+                        for message in messages
+                    ],
+                )
+            if not cleared:
+                self._prune_persisted_turns(conn)
+
+    def _prune_persisted_turns(self, conn: sqlite3.Connection) -> None:
+        """Drop non-system rows older than the newest ``max_turns`` user turns.
+
+        Same cutoff as ``add_message()`` outside a turn: ``Role.SYSTEM`` rows stay, and
+        retained rows keep their ``id`` and ``created_at``.
+        """
+        retain_offset = max(0, self.max_turns - 1)
+        cutoff_row = conn.execute(
+            """
+            SELECT id FROM chatflow_messages
+            WHERE session_id = ? AND role = 'user'
+            ORDER BY id DESC
+            LIMIT 1 OFFSET ?
+            """,
+            (self.session_id, retain_offset),
+        ).fetchone()
+        if cutoff_row is None:
+            return
+        conn.execute(
+            """
+            DELETE FROM chatflow_messages
+            WHERE session_id = ? AND role != 'system' AND id < ?
+            """,
+            (self.session_id, cutoff_row["id"]),
+        )
 
 
 class SQLiteSessionStore(BaseSessionStore):
@@ -858,8 +1104,10 @@ class SQLiteSessionStore(BaseSessionStore):
         run their calls on the event loop.
 
         ``delete()`` and ``clear()`` do not wait for running turns. A turn that is running
-        when its session is deleted fails with ``SessionDeletedError`` the next time it
-        stores a message, and its rollback leaves no rows behind. A turn that was waiting
+        when its session is deleted fails with ``SessionDeletedError`` in ``commit_turn()``,
+        which updates the session row before inserting messages and rolls the transaction
+        back when that row is gone, so no orphan message rows are left. Direct
+        ``add_message()`` outside a turn still raises on that write. A turn that was waiting
         for the session starts a new, empty one. Deleting a session erases its data; it
         does not stop new messages from creating a session with the same id again.
     """
@@ -873,6 +1121,7 @@ class SQLiteSessionStore(BaseSessionStore):
         if isinstance(default_max_turns, bool) or default_max_turns <= 0:
             raise ValueError(
         f"default_max_turns must be a positive integer, got {default_max_turns}")
+        dedup_ttl_hours = _validate_dedup_ttl_hours(dedup_ttl_hours)
         self.db_path = str(db_path)
         self.default_max_turns = default_max_turns
         self.dedup_ttl_hours = dedup_ttl_hours
@@ -916,7 +1165,7 @@ class SQLiteSessionStore(BaseSessionStore):
                 try:
                     yield conn
                     conn.commit()
-                except Exception:
+                except BaseException:
                     conn.rollback()
                     raise
         else:
