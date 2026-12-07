@@ -12,8 +12,8 @@ Security patches and bug fixes are provided exclusively for the latest released 
 
 | Version | Supported | Notes |
 |:-------:|:---------:|:------|
-| `0.4.0` (Latest) | :white_check_mark: | Current stable release supported on a best-effort basis. |
-| `< 0.4.0` | :x: | Unsupported (including `0.3.x` and `0.4.0` pre-releases). Please upgrade to the latest release (`0.4.0`). |
+| `0.4.1` (Latest) | :white_check_mark: | Current stable release supported on a best-effort basis. |
+| `< 0.4.1` | :x: | Unsupported (including `0.4.0`, `0.3.x`, and `0.4.0` pre-releases). Please upgrade to the latest release (`0.4.1`). |
 
 ---
 
@@ -99,8 +99,8 @@ Los parches de seguridad y correcciones de errores se proporcionan exclusivament
 
 | Versión | Con Soporte | Notas |
 |:-------:|:-----------:|:------|
-| `0.4.0` (Última) | :white_check_mark: | Versión estable actual soportada bajo modalidad best-effort. |
-| `< 0.4.0` | :x: | Sin soporte (incluidas `0.3.x` y versiones preliminares de `0.4.0`). Actualiza a la última versión disponible (`0.4.0`). |
+| `0.4.1` (Última) | :white_check_mark: | Versión estable actual soportada bajo modalidad best-effort. |
+| `< 0.4.1` | :x: | Sin soporte (incluidas `0.4.0`, `0.3.x` y versiones preliminares de `0.4.0`). Actualiza a la última versión disponible (`0.4.1`). |
 
 ---
 
