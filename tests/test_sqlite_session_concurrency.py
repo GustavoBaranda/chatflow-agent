@@ -783,6 +783,106 @@ def test_session_deleted_error_is_a_chatflow_error() -> None:
     assert issubclass(SessionDeletedError, ChatFlowError)
 
 
+def _session_row_counts(store: SQLiteSessionStore, session_id: str = "s1") -> tuple[int, int]:
+    with store._connection() as conn:
+        sessions = conn.execute(
+            "SELECT COUNT(*) AS n FROM chatflow_sessions WHERE session_id = ?",
+            (session_id,),
+        ).fetchone()["n"]
+        messages = conn.execute(
+            "SELECT COUNT(*) AS n FROM chatflow_messages WHERE session_id = ?",
+            (session_id,),
+        ).fetchone()["n"]
+    return int(sessions), int(messages)
+
+
+def _journal_snapshot(context: Any) -> tuple[Any, ...]:
+    return (
+        context._journal_active,
+        list(context._turn_inserted_ids),
+        dict(context._turn_pruned_rows),
+        context._turn_written_agent,
+        context._turn_written_metadata,
+        list(context._turn_appended),
+        context._turn_cleared_history,
+    )
+
+
+@pytest.mark.parametrize("db_kind", ["disk", "memory"])
+def test_direct_metadata_and_agent_writes_on_a_deleted_session_raise(
+    db_kind: str, tmp_path: Path
+) -> None:
+    db = tmp_path / "gone.db" if db_kind == "disk" else ":memory:"
+    triage = Agent(name="Triage", instructions="Triage")
+    billing = Agent(name="Billing", instructions="Billing")
+    store = SQLiteSessionStore(db)
+    try:
+        context = store.get_or_create("s1", default_agent=triage, metadata={"keep": "yes"})
+        context.update_metadata({"channel": "wa"})
+        assert context.metadata == {"keep": "yes", "channel": "wa"}
+        store.delete("s1")
+
+        before_metadata = dict(context.metadata)
+        before_agent = context.active_agent
+        before_history = list(context.history)
+        journal = _journal_snapshot(context)
+
+        context.update_metadata({})
+        assert context.metadata == before_metadata
+
+        with pytest.raises(
+            SessionDeletedError,
+            match=r"^Session 's1' was deleted; the metadata was not stored\.$",
+        ):
+            context.update_metadata({"secret": "vip"})
+        with pytest.raises(
+            SessionDeletedError,
+            match=r"^Session 's1' was deleted; the active agent was not stored\.$",
+        ):
+            context.set_active_agent(billing, {"ticket": "T1"})
+
+        assert context.metadata == before_metadata
+        assert context.active_agent is before_agent
+        assert context.history == before_history
+        assert _journal_snapshot(context) == journal
+        assert _session_row_counts(store) == (0, 0)
+        assert store.get("s1") is None
+    finally:
+        store.close()
+
+
+@pytest.mark.parametrize("db_kind", ["disk", "memory"])
+def test_journal_metadata_and_agent_writes_fail_at_commit_after_delete(
+    db_kind: str, tmp_path: Path
+) -> None:
+    db = tmp_path / "journal.db" if db_kind == "disk" else ":memory:"
+    triage = Agent(name="Triage", instructions="Triage")
+    billing = Agent(name="Billing", instructions="Billing")
+    store = SQLiteSessionStore(db)
+    try:
+        context = store.get_or_create("s1", default_agent=triage, metadata={"keep": "yes"})
+        context.add_message(Message(role=Role.USER, content="seed"))
+        context.refresh()
+        assert context._journal_active
+        store.delete("s1")
+
+        context.update_metadata({"secret": "vip"})
+        context.set_active_agent(billing, {"ticket": "T1"})
+        assert context.metadata["secret"] == "vip"
+        assert context.active_agent.name == "Billing"
+
+        with pytest.raises(SessionDeletedError, match="Session 's1' was deleted"):
+            context.commit_turn()
+
+        assert not context._journal_active
+        assert context.metadata == {"keep": "yes"}
+        assert context.active_agent.name == "Triage"
+        assert [message.content for message in context.history] == ["seed"]
+        assert _session_row_counts(store) == (0, 0)
+    finally:
+        store.close()
+
+
 def test_add_message_to_a_deleted_session_stores_nothing(tmp_path: Path) -> None:
     db = tmp_path / "gone.db"
     store = SQLiteSessionStore(db)
@@ -813,6 +913,55 @@ async def test_delete_during_a_running_turn_leaves_no_rows(tmp_path: Path) -> No
     # A new message later starts an empty session; nothing deleted comes back (D3).
     assert (await runner.run_async("s", "new")).content == "re:new"
     assert raw_rows(db) == [("user", "new"), ("model", "re:new")]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("db_kind", ["disk", "memory"])
+async def test_delete_before_handoff_and_metadata_leaves_no_rows(
+    db_kind: str, tmp_path: Path
+) -> None:
+    db = tmp_path / "handoff.db" if db_kind == "disk" else ":memory:"
+    billing = Agent(name="Billing", instructions="Billing")
+
+    def route() -> Handoff:
+        """Route to billing."""
+        return Handoff(target_agent_name="Billing", context_updates={"ticket": "T1"})
+
+    triage = Agent(name="Triage", instructions="Triage", tools=[route], handoffs=[billing])
+    entered, gate = asyncio.Event(), asyncio.Event()
+
+    class HandoffEngine(BaseEngine):
+        async def generate_turn_async(
+            self, agent: Agent, history: list[Message]
+        ) -> EngineTurnResult:
+            last = history[-1]
+            if last.role == Role.USER and last.content == "A":
+                entered.set()
+                await gate.wait()
+                return EngineTurnResult(tool_calls=[ToolCall(id="c1", name="route", args={})])
+            return EngineTurnResult(text="ok")
+
+    store = SQLiteSessionStore(db)
+    try:
+        runner = Runner(triage, session_store=store, engine=HandoffEngine())
+        await runner.run_async("s1", "seed", metadata={"channel": "wa"})
+        turn = asyncio.create_task(runner.run_async("s1", "A", metadata={"wamid": "late"}))
+        await entered.wait()
+        store.delete("s1")
+        gate.set()
+        with pytest.raises(SessionDeletedError, match="Session 's1' was deleted"):
+            await turn
+        assert _session_row_counts(store) == (0, 0)
+
+        follow_up = await runner.run_async("s1", "new")
+        assert follow_up.content == "ok"
+        loaded = store.get("s1")
+        assert loaded is not None
+        assert loaded.active_agent.name == "Triage"
+        assert loaded.metadata == {}
+        assert [message.content for message in loaded.history] == ["new", "ok"]
+    finally:
+        store.close()
 
 
 # --- Nested turns of the same session (H-02) -----------------------
