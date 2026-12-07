@@ -388,9 +388,10 @@ async def test_telegram_multi_chat_session_isolation(
         session_id: str,
         message: str,
         metadata: dict[str, object] | None = None,
+        **kwargs: object,
     ) -> AgentResponse:
         captured_session_ids.append(session_id)
-        return await original_dispatch(session_id, message, metadata)
+        return await original_dispatch(session_id, message, metadata, **kwargs)
 
     telegram_channel.dispatch_async = spy_dispatch  # type: ignore[method-assign]
 
@@ -688,10 +689,15 @@ async def test_telegram_reset_cannot_corrupt_failed_turn_rollback(
         await asyncio.sleep(0.05)
         assert not reset_task.done()
 
-        # Before releasing the failing turn, history still has initial + boom user message
+        # get() during the turn reloads the last commit. SessionStore is that
+        # same object, so it already includes the buffered user row. File SQLite
+        # does not show "boom" until the turn commits.
         session_during = runner.get_session("888")
         assert session_during is not None
-        assert [m.content for m in session_during.history] == ["initial", "reply:initial", "boom"]
+        expected_during = ["initial", "reply:initial"]
+        if not use_sqlite:
+            expected_during.append("boom")
+        assert [m.content for m in session_during.history] == expected_during
 
         engine.gates["boom"].set()
         await asyncio.wait_for(turn_task, timeout=2.0)

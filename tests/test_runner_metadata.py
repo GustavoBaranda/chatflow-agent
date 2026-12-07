@@ -18,13 +18,24 @@ class MetadataEngine(BaseEngine):
     def __init__(self, store: BaseSessionStore) -> None:
         self.store = store
         self.observed: list[dict[str, Any]] = []
+        self.turn_sessions: list[Any] = []
         self.error: Exception | None = None
         self.block = False
         self.entered = asyncio.Event()
+        # A SQLite turn buffers metadata until commit_turn(). store.get() reloads
+        # the previous commit, so it cannot see the merge Runner already applied
+        # on the context this turn is using.
+        original = store.get_or_create
+
+        def watching(*args: Any, **kwargs: Any) -> Any:
+            context = original(*args, **kwargs)
+            self.turn_sessions.append(context)
+            return context
+
+        store.get_or_create = watching  # type: ignore[method-assign]
 
     async def generate_turn_async(self, agent: Agent, history: list[Message]) -> EngineTurnResult:
-        session = self.store.get("session")
-        assert session is not None
+        session = self.turn_sessions[-1]
         self.observed.append(copy.deepcopy(session.metadata))
         if self.error is not None:
             raise self.error

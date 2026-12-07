@@ -384,6 +384,10 @@ class AnthropicEngine(BaseEngine):
                         "Anthropic returned a malformed response: "
                         "'tool_use.id' and 'tool_use.name' must be strings"
                     )
+                if not tool_name.strip():
+                    raise ProviderError(
+                        "Anthropic returned a malformed response: 'tool_use.name' is empty"
+                    )
                 tool_input = block.get("input", {})
                 if not isinstance(tool_input, dict):
                     raise ProviderError(

@@ -19,6 +19,27 @@ _MAX_OUTBOUND_RETRIES = 3
 _DEFAULT_MAX_RETRY_AFTER_SECONDS = 60.0
 
 
+def _validate_turn_timeout(value: object) -> float | None:
+    """Return ``None`` or ``float(value)`` when it is a finite number of seconds > 0.
+
+    Booleans, zero, negatives, non-finite numbers, and non-numeric types raise
+    ``ConfigurationError``.
+    """
+    if value is None:
+        return None
+    if isinstance(value, numbers.Real) and not isinstance(value, bool):
+        try:
+            seconds = float(value)
+        except (OverflowError, TypeError, ValueError):
+            seconds = math.inf
+        if math.isfinite(seconds) and seconds > 0.0:
+            return seconds
+    raise ConfigurationError(
+        "TelegramChannel 'turn_timeout' must be a finite number of seconds > 0 "
+        f"or None (not a bool), got invalid {type(value).__name__} value."
+    )
+
+
 def _validate_max_retry_after_seconds(value: object) -> float:
     """Return ``float(value)`` if it is a finite non-negative real number (not a bool)."""
     if isinstance(value, numbers.Real) and not isinstance(value, bool):
@@ -57,7 +78,16 @@ def _retry_after_seconds(
 
 
 class TelegramChannel(BaseChannel):
-    """Telegram bot integration supporting async polling and multi-agent dispatching."""
+    """Telegram bot integration supporting async polling and multi-agent dispatching.
+
+    ``turn_timeout`` (keyword-only, default ``None``) is forwarded to
+    ``Runner.run_async()``. ``None`` leaves the turn unbounded, which is the
+    previous behavior. Set a positive finite limit in production, especially when
+    ``concurrent_updates`` is ``False`` or tools are synchronous: one stalled turn
+    otherwise holds every later update. On expiry the turn is rolled back, the user
+    receives ``fallback_message``, and the handler returns so the next update can run.
+    A synchronous tool that already started keeps running and fences only that chat.
+    """
 
     def __init__(
         self,
@@ -71,6 +101,7 @@ class TelegramChannel(BaseChannel):
         *,
         concurrent_updates: bool | int | Any = False,
         max_retry_after_seconds: float = _DEFAULT_MAX_RETRY_AFTER_SECONDS,
+        turn_timeout: float | None = None,
     ) -> None:
         super().__init__()
         self.token = token
@@ -109,6 +140,7 @@ class TelegramChannel(BaseChannel):
         self.max_retry_after_seconds: float = _validate_max_retry_after_seconds(
             max_retry_after_seconds
         )
+        self.turn_timeout: float | None = _validate_turn_timeout(turn_timeout)
 
         self._update_cls = Update
         self._action_cls = ChatAction
@@ -234,6 +266,7 @@ class TelegramChannel(BaseChannel):
                     "chat_id": chat_id,
                     "username": user_name,
                 },
+                turn_timeout=self.turn_timeout,
             )
             reply_text = response.content
             if not (reply_text or "").strip():
@@ -243,6 +276,15 @@ class TelegramChannel(BaseChannel):
                 if not await self._send_chunk(update, chunk):
                     return
                 sent_any = True
+        except asyncio.TimeoutError:
+            # The runner already rolled the turn back. Do not log the user text or the
+            # bot token; the handler then returns so the next update can be processed.
+            logger.error(
+                f"Turn timed out after {self.turn_timeout}s (turn_timeout) "
+                f"for chat_id={chat_id}; the turn was rolled back."
+            )
+            if not sent_any:
+                await self._send_fallback(update)
         except Exception as err:
             logger.error(f"Error processing Telegram message ({type(err).__name__}).")
             if not sent_any:

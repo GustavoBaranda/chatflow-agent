@@ -180,7 +180,8 @@ async def test_13_reset_during_a_running_turn_behaves_as_before(db: Path) -> Non
     reset = asyncio.ensure_future(channel._handle_reset(update, context))
     await asyncio.sleep(0.05)
     assert not reset.done(), "/reset must wait while the turn holds the session lock"
-    assert rows(db, str(CHAT)) == ["before", "re:before", "A"]
+    # "A" is still buffered. Disk keeps the previous committed turn until it finishes.
+    assert rows(db, str(CHAT)) == ["before", "re:before"]
     engine.gates["A"].set()
     assert (await asyncio.wait_for(turn, SAFETY)).content == "re:A"
     await asyncio.wait_for(reset, SAFETY)
