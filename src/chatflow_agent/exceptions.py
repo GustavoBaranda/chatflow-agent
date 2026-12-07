@@ -73,6 +73,15 @@ class ProviderError(ChatFlowError):
     """Raised when communication with the LLM provider fails."""
 
 
+class CrossLoopTurnError(ChatFlowError, RuntimeError):
+    """Raised when a session is already in use on a different event loop.
+
+    ``asyncio.Lock`` cannot be shared across loops. Waiting on ``SessionStore``'s lock from
+    a second loop can hang, so the call fails immediately. Subclasses ``RuntimeError`` for
+    compatibility with code that catches broad runtime failures.
+    """
+
+
 class ReentrantTurnError(ChatFlowError, RuntimeError):
     """Raised when code running inside a turn starts another turn of the same session.
 

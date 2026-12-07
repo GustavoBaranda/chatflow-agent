@@ -20,7 +20,11 @@ from typing import Any, TypeVar, cast
 
 from chatflow_agent.core.agent import Agent
 from chatflow_agent.core.json_codec import dumps_json
-from chatflow_agent.exceptions import ConfigurationError, SessionDeletedError
+from chatflow_agent.exceptions import (
+    ConfigurationError,
+    CrossLoopTurnError,
+    SessionDeletedError,
+)
 from chatflow_agent.types import Message, Role
 
 logger = logging.getLogger("chatflow_agent.memory")
@@ -85,6 +89,17 @@ class SessionContext:
         if self._lock is None:
             self._lock = asyncio.Lock()
         return self._lock
+
+    def _drop_idle_lock(self) -> None:
+        """Forget a free lock so the next event loop creates one bound to itself.
+
+        A task that waits on ``asyncio.Lock`` binds it to that loop. Reusing the same
+        object after the loop closes raises ``RuntimeError`` (``bound to a different
+        event loop``) on Python 3.10 through 3.13. A lock that is still held stays put.
+        """
+        lock = self._lock
+        if lock is None or not lock.locked():
+            self._lock = None
 
     def add_message(self, message: Message) -> None:
         """Append a message to the dialogue history and apply sliding window pruning."""
@@ -231,6 +246,11 @@ class SessionStore(BaseSessionStore):
 
     Deduplication covers Meta's 7-day retry window using an 8-day default TTL.
     Entries are capped at 10,000 and purged amortized every 5 minutes.
+
+    ``Runner`` turns for one session still share that session's ``asyncio.Lock`` and
+    therefore one event loop. A turn that arrives from another loop raises
+    ``CrossLoopTurnError`` instead of waiting. The session registry itself is not a
+    cross-thread lock for direct ``get`` / ``delete`` calls.
     """
 
     _DEDUP_TTL_SECONDS: float = DEFAULT_DEDUP_TTL_SECONDS
@@ -249,6 +269,11 @@ class SessionStore(BaseSessionStore):
     )
         dedup_ttl_hours = _validate_dedup_ttl_hours(dedup_ttl_hours)
         self._sessions: dict[str, SessionContext] = {}
+        # Loops currently inside Runner for each session: (loop, count). The threading
+        # lock covers only this map, never the turn itself. Entries are removed at count 0
+        # so a closed loop is not retained.
+        self._turn_loops_guard = threading.Lock()
+        self._turn_loops: dict[str, tuple[asyncio.AbstractEventLoop, int]] = {}
         self.default_max_turns = default_max_turns
         self.dedup_ttl_hours = dedup_ttl_hours
         self._dedup_ttl_seconds = dedup_ttl_hours * 3600.0
@@ -321,6 +346,39 @@ class SessionStore(BaseSessionStore):
     def get(self, session_id: str) -> SessionContext | None:
         """Fetch session by ID if it exists."""
         return self._sessions.get(session_id)
+
+    def _enter_session_loop(self, session_id: str, loop: asyncio.AbstractEventLoop) -> None:
+        """Count ``loop`` as using ``session_id``.
+
+        The same loop may enter more than once (tasks queue on the session's
+        ``asyncio.Lock``). A different loop raises ``CrossLoopTurnError`` immediately.
+        The guard is not held across ``await``.
+        """
+        with self._turn_loops_guard:
+            current = self._turn_loops.get(session_id)
+            if current is not None and current[0] is not loop:
+                raise CrossLoopTurnError(
+                    f"Session '{session_id}' is in use on another event loop. "
+                    "Wait until that turn finishes; one session cannot run on two "
+                    "event loops at once."
+                )
+            count = 0 if current is None else current[1]
+            self._turn_loops[session_id] = (loop, count + 1)
+
+    def _exit_session_loop(self, session_id: str, session: SessionContext | None) -> None:
+        """Release one claim. At zero, drop the map entry and any idle session lock."""
+        with self._turn_loops_guard:
+            current = self._turn_loops.get(session_id)
+            if current is None:
+                return
+            loop, count = current
+            count -= 1
+            if count > 0:
+                self._turn_loops[session_id] = (loop, count)
+                return
+            self._turn_loops.pop(session_id, None)
+            if session is not None:
+                session._drop_idle_lock()
 
     def delete(self, session_id: str) -> bool:
         """Remove a session from storage."""

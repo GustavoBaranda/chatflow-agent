@@ -559,27 +559,41 @@ class Runner:
         until ``clear_history()`` completes so a subsequent turn cannot start
         mid-reset. Calling this method for a session from code started by a
         running turn of that same session raises ``ReentrantTurnError``.
+        On ``SessionStore``, calling it while another event loop is already inside
+        that session raises ``CrossLoopTurnError``.
 
         Returns ``True`` if an existing session was cleared, or ``False`` if
         no session existed for ``session_id``.
         """
         _refuse_nested_turn(self.session_store, session_id)
         store = self.session_store
-        if isinstance(store, SQLiteSessionStore):
-            lock = store._session_lock(session_id)
-        else:
-            session = store.get(session_id)
-            if session is None:
-                return False
-            lock = session.lock
+        memory_store = store if isinstance(store, SessionStore) else None
+        entered = False
+        session: SessionContext | None = None
+        if memory_store is not None:
+            memory_store._enter_session_loop(session_id, asyncio.get_running_loop())
+            entered = True
+        try:
+            if isinstance(store, SQLiteSessionStore):
+                lock = store._session_lock(session_id)
+            else:
+                session = store.get(session_id)
+                if session is None:
+                    return False
+                lock = session.lock
 
-        async with _hold_session_lock(store, session_id, lock):
-            await _wait_for_sync_work(store, session_id)
-            session = await _run_blocking(store, functools.partial(self.get_session, session_id))
-            if session is None:
-                return False
-            await _run_blocking(store, session.clear_history)
-            return True
+            async with _hold_session_lock(store, session_id, lock):
+                await _wait_for_sync_work(store, session_id)
+                session = await _run_blocking(
+                    store, functools.partial(self.get_session, session_id)
+                )
+                if session is None:
+                    return False
+                await _run_blocking(store, session.clear_history)
+                return True
+        finally:
+            if entered and memory_store is not None:
+                memory_store._exit_session_loop(session_id, session)
 
     def reset_session(self, session_id: str) -> bool:
         """Synchronous convenience wrapper for ``reset_session_async``."""
@@ -607,7 +621,8 @@ class Runner:
         Turns of the same session run one at a time. Calling this method for a session from
         code started by a turn of that same session (a tool, or a task or thread it starts)
         while that turn is running raises ``ReentrantTurnError``; use ``spawn_turn()`` to
-        queue a follow-up turn instead.
+        queue a follow-up turn instead. On ``SessionStore``, a call from another event loop
+        while this session is in use raises ``CrossLoopTurnError`` instead of waiting.
 
         ``turn_timeout`` (seconds, keyword-only) limits the turn itself: it starts once this
         call holds the session, so time spent waiting behind earlier turns of the same session
@@ -637,66 +652,79 @@ class Runner:
         # run in worker threads so a slow disk or a locked database does not stop the
         # event loop; for other stores they run here, as before.
         store = self.session_store
+        memory_store = store if isinstance(store, SessionStore) else None
+        entered = False
         session: SessionContext | None = None
-        if _offloads_blocking_io(store):
-            # Loading the session runs in a worker thread, and threads finish in any order:
-            # wait for the session first, so turns keep waiting in the order they arrive.
-            lock = cast(SQLiteSessionStore, store)._session_lock(session_id)
-        else:
-            session = store.get_or_create(
-                session_id=session_id,
-                default_agent=self.starting_agent,
-                metadata=metadata,
-            )
-            lock = session.lock
+        if memory_store is not None:
+            # Before get_or_create, so a second loop cannot build another context and
+            # then wait on the shared lock.
+            memory_store._enter_session_loop(session_id, asyncio.get_running_loop())
+            entered = True
+        try:
+            if _offloads_blocking_io(store):
+                # Loading the session runs in a worker thread, and threads finish in any order:
+                # wait for the session first, so turns keep waiting in the order they arrive.
+                lock = cast(SQLiteSessionStore, store)._session_lock(session_id)
+            else:
+                session = store.get_or_create(
+                    session_id=session_id,
+                    default_agent=self.starting_agent,
+                    metadata=metadata,
+                )
+                lock = session.lock
 
-        async with _hold_session_lock(store, session_id, lock, wait_deadline=wait_deadline):
-            # A timed-out sync tool keeps running in its worker thread. Treat that work as
-            # part of the queue for this session: do not begin another turn until it really
-            # finishes, and charge the wait to the channel's original queue deadline.
-            if wait_deadline is None:
-                await _wait_for_sync_work(store, session_id)
-            else:
-                loop = asyncio.get_running_loop()
-                remaining = wait_deadline - loop.time()
-                if remaining <= 0:
-                    raise _SessionWaitTimeout(
-                        f"Session '{session_id}' wait deadline passed before residual "
-                        "synchronous work finished."
+            async with _hold_session_lock(store, session_id, lock, wait_deadline=wait_deadline):
+                # A timed-out sync tool keeps running in its worker thread. Treat that work as
+                # part of the queue for this session: do not begin another turn until it really
+                # finishes, and charge the wait to the channel's original queue deadline.
+                if wait_deadline is None:
+                    await _wait_for_sync_work(store, session_id)
+                else:
+                    loop = asyncio.get_running_loop()
+                    remaining = wait_deadline - loop.time()
+                    if remaining <= 0:
+                        raise _SessionWaitTimeout(
+                            f"Session '{session_id}' wait deadline passed before residual "
+                            "synchronous work finished."
+                        )
+                    await _within(
+                        remaining,
+                        _wait_for_sync_work(store, session_id),
+                        _SessionWaitTimeout,
                     )
-                await _within(
-                    remaining,
-                    _wait_for_sync_work(store, session_id),
-                    _SessionWaitTimeout,
-                )
-                if loop.time() > wait_deadline:
-                    raise _SessionWaitTimeout(
-                        f"Session '{session_id}' residual synchronous work finished after "
-                        "the wait deadline."
+                    if loop.time() > wait_deadline:
+                        raise _SessionWaitTimeout(
+                            f"Session '{session_id}' residual synchronous work finished after "
+                            "the wait deadline."
+                        )
+                if session is None:
+                    session = await _run_blocking(
+                        store,
+                        functools.partial(
+                            store.get_or_create,
+                            session_id=session_id,
+                            default_agent=self.starting_agent,
+                            metadata=metadata,
+                        ),
                     )
-            if session is None:
-                session = await _run_blocking(
-                    store,
-                    functools.partial(
-                        store.get_or_create,
-                        session_id=session_id,
-                        default_agent=self.starting_agent,
-                        metadata=metadata,
-                    ),
-                )
-                start_journal = getattr(session, "_start_turn_from_loaded_state", None)
-                if callable(start_journal):
-                    start_journal()
-            else:
-                # Reload the state committed by turns that held the lock before this one.
-                # Before the turn's checkpoint: nothing has changed yet if it fails.
-                refresh = getattr(session, "refresh", None)
-                if callable(refresh):
-                    await _run_blocking(store, refresh)
-            with _track_sync_work(store, session_id):
-                return await _within(
-                    turn_timeout, self._execute_turn(session, user_message, metadata), _TurnTimeout
-                )
+                    start_journal = getattr(session, "_start_turn_from_loaded_state", None)
+                    if callable(start_journal):
+                        start_journal()
+                else:
+                    # Reload the state committed by turns that held the lock before this one.
+                    # Before the turn's checkpoint: nothing has changed yet if it fails.
+                    refresh = getattr(session, "refresh", None)
+                    if callable(refresh):
+                        await _run_blocking(store, refresh)
+                with _track_sync_work(store, session_id):
+                    return await _within(
+                        turn_timeout,
+                        self._execute_turn(session, user_message, metadata),
+                        _TurnTimeout,
+                    )
+        finally:
+            if entered and memory_store is not None:
+                memory_store._exit_session_loop(session_id, session)
 
     async def _commit_turn(self, session: SessionContext) -> None:
         """Persist a buffered SQLite turn. Other stores have nothing to commit."""
