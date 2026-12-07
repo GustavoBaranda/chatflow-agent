@@ -161,37 +161,37 @@ print(f"[{response.active_agent_name}]: {response.content}")
     <tr>
       <td align="center" valign="top" width="16.66%">
         <a href="https://github.com/GustavoBaranda">
-          <img src="https://github.com/GustavoBaranda.png?size=64" width="64" height="64" alt="@GustavoBaranda" /><br />
+          <img src="https://avatars.githubusercontent.com/u/99224470?v=4&s=100" width="64" height="64" alt="@GustavoBaranda" /><br />
           <sub><b>@GustavoBaranda</b></sub>
         </a>
       </td>
       <td align="center" valign="top" width="16.66%">
         <a href="https://github.com/KeuqS">
-          <img src="https://github.com/KeuqS.png?size=64" width="64" height="64" alt="@KeuqS" /><br />
+          <img src="https://avatars.githubusercontent.com/u/50778230?v=4&s=100" width="64" height="64" alt="@KeuqS" /><br />
           <sub><b>@KeuqS</b></sub>
         </a>
       </td>
       <td align="center" valign="top" width="16.66%">
         <a href="https://github.com/mehdimirzafaruk">
-          <img src="https://github.com/mehdimirzafaruk.png?size=64" width="64" height="64" alt="@mehdimirzafaruk" /><br />
+          <img src="https://avatars.githubusercontent.com/u/78604694?v=4&s=100" width="64" height="64" alt="@mehdimirzafaruk" /><br />
           <sub><b>@mehdimirzafaruk</b></sub>
         </a>
       </td>
       <td align="center" valign="top" width="16.66%">
         <a href="https://github.com/wzd8888">
-          <img src="https://github.com/wzd8888.png?size=64" width="64" height="64" alt="@wzd8888" /><br />
+          <img src="https://avatars.githubusercontent.com/u/324454403?v=4&s=100" width="64" height="64" alt="@wzd8888" /><br />
           <sub><b>@wzd8888</b></sub>
         </a>
       </td>
       <td align="center" valign="top" width="16.66%">
         <a href="https://github.com/kudala-bharani">
-          <img src="https://github.com/kudala-bharani.png?size=64" width="64" height="64" alt="@kudala-bharani" /><br />
+          <img src="https://avatars.githubusercontent.com/u/121555407?v=4&s=100" width="64" height="64" alt="@kudala-bharani" /><br />
           <sub><b>@kudala-bharani</b></sub>
         </a>
       </td>
       <td align="center" valign="top" width="16.66%">
         <a href="https://github.com/mikemikimike">
-          <img src="https://github.com/mikemikimike.png?size=64" width="64" height="64" alt="@mikemikimike" /><br />
+          <img src="https://avatars.githubusercontent.com/u/186855910?v=4&s=100" width="64" height="64" alt="@mikemikimike" /><br />
           <sub><b>@mikemikimike</b></sub>
         </a>
       </td>
@@ -199,158 +199,160 @@ print(f"[{response.active_agent_name}]: {response.content}")
     <tr>
       <td align="center" valign="top" width="16.66%">
         <a href="https://github.com/ganeshmshetty">
-          <img src="https://github.com/ganeshmshetty.png?size=64" width="64" height="64" alt="@ganeshmshetty" /><br />
+          <img src="https://avatars.githubusercontent.com/u/174030451?v=4&s=100" width="64" height="64" alt="@ganeshmshetty" /><br />
           <sub><b>@ganeshmshetty</b></sub>
         </a>
       </td>
       <td align="center" valign="top" width="16.66%">
         <a href="https://github.com/krishna2707">
-          <img src="https://github.com/krishna2707.png?size=64" width="64" height="64" alt="@krishna2707" /><br />
+          <img src="https://avatars.githubusercontent.com/u/104905235?v=4&s=100" width="64" height="64" alt="@krishna2707" /><br />
           <sub><b>@krishna2707</b></sub>
         </a>
       </td>
       <td align="center" valign="top" width="16.66%">
         <a href="https://github.com/jsdhwfmax">
-          <img src="https://github.com/jsdhwfmax.png?size=64" width="64" height="64" alt="@jsdhwfmax" /><br />
+          <img src="https://avatars.githubusercontent.com/u/185589469?v=4&s=100" width="64" height="64" alt="@jsdhwfmax" /><br />
           <sub><b>@jsdhwfmax</b></sub>
         </a>
       </td>
       <td align="center" valign="top" width="16.66%">
         <a href="https://github.com/aazminu">
-          <img src="https://github.com/aazminu.png?size=64" width="64" height="64" alt="@aazminu" /><br />
+          <img src="https://avatars.githubusercontent.com/u/203570326?v=4&s=100" width="64" height="64" alt="@aazminu" /><br />
           <sub><b>@aazminu</b></sub>
         </a>
       </td>
       <td align="center" valign="top" width="16.66%">
-        <a href="https://github.com/HarshRajSinghania">
-          <img src="https://avatars.githubusercontent.com/u/40535627?v=4&s=64" width="64" height="64" alt="@HarshRajSinghania" /><br />
-          <sub><b>@HarshRajSinghania</b></sub>
+        <a href="https://github.com/ompatil1906">
+          <img src="https://avatars.githubusercontent.com/u/162890913?v=4&s=100" width="64" height="64" alt="@ompatil1906" /><br />
+          <sub><b>@ompatil1906</b></sub>
         </a>
       </td>
       <td align="center" valign="top" width="16.66%">
-        <a href="https://github.com/ompatil1906">
-          <img src="https://github.com/ompatil1906.png?size=64" width="64" height="64" alt="@ompatil1906" /><br />
-          <sub><b>@ompatil1906</b></sub>
+        <a href="https://github.com/sarantez">
+          <img src="https://avatars.githubusercontent.com/u/219886830?v=4&s=100" width="64" height="64" alt="@sarantez" /><br />
+          <sub><b>@sarantez</b></sub>
         </a>
       </td>
     </tr>
     <tr>
       <td align="center" valign="top" width="16.66%">
-        <a href="https://github.com/sarantez">
-          <img src="https://github.com/sarantez.png?size=64" width="64" height="64" alt="@sarantez" /><br />
-          <sub><b>@sarantez</b></sub>
-        </a>
-      </td>
-      <td align="center" valign="top" width="16.66%">
         <a href="https://github.com/hyverysmart">
-          <img src="https://github.com/hyverysmart.png?size=64" width="64" height="64" alt="@hyverysmart" /><br />
+          <img src="https://avatars.githubusercontent.com/u/174257490?v=4&s=100" width="64" height="64" alt="@hyverysmart" /><br />
           <sub><b>@hyverysmart</b></sub>
         </a>
       </td>
       <td align="center" valign="top" width="16.66%">
         <a href="https://github.com/Aaqibhafeezkhan">
-          <img src="https://github.com/Aaqibhafeezkhan.png?size=64" width="64" height="64" alt="@Aaqibhafeezkhan" /><br />
+          <img src="https://avatars.githubusercontent.com/u/292322256?v=4&s=100" width="64" height="64" alt="@Aaqibhafeezkhan" /><br />
           <sub><b>@Aaqibhafeezkhan</b></sub>
         </a>
       </td>
       <td align="center" valign="top" width="16.66%">
         <a href="https://github.com/SumiRann1">
-          <img src="https://github.com/SumiRann1.png?size=64" width="64" height="64" alt="@SumiRann1" /><br />
+          <img src="https://avatars.githubusercontent.com/u/183981948?v=4&s=100" width="64" height="64" alt="@SumiRann1" /><br />
           <sub><b>@SumiRann1</b></sub>
         </a>
       </td>
       <td align="center" valign="top" width="16.66%">
         <a href="https://github.com/jay23606">
-          <img src="https://github.com/jay23606.png?size=64" width="64" height="64" alt="@jay23606" /><br />
+          <img src="https://avatars.githubusercontent.com/u/4602056?v=4&s=100" width="64" height="64" alt="@jay23606" /><br />
           <sub><b>@jay23606</b></sub>
         </a>
       </td>
       <td align="center" valign="top" width="16.66%">
         <a href="https://github.com/Iqranawaz-debug">
-          <img src="https://github.com/Iqranawaz-debug.png?size=64" width="64" height="64" alt="@Iqranawaz-debug" /><br />
+          <img src="https://avatars.githubusercontent.com/u/189026955?v=4&s=100" width="64" height="64" alt="@Iqranawaz-debug" /><br />
           <sub><b>@Iqranawaz-debug</b></sub>
+        </a>
+      </td>
+      <td align="center" valign="top" width="16.66%">
+        <a href="https://github.com/dbdefault">
+          <img src="https://avatars.githubusercontent.com/u/246079841?v=4&s=100" width="64" height="64" alt="@dbdefault" /><br />
+          <sub><b>@dbdefault</b></sub>
         </a>
       </td>
     </tr>
     <tr>
       <td align="center" valign="top" width="16.66%">
-        <a href="https://github.com/dbdefault">
-          <img src="https://github.com/dbdefault.png?size=64" width="64" height="64" alt="@dbdefault" /><br />
-          <sub><b>@dbdefault</b></sub>
-        </a>
-      </td>
-      <td align="center" valign="top" width="16.66%">
         <a href="https://github.com/Erfouni">
-          <img src="https://github.com/Erfouni.png?size=64" width="64" height="64" alt="@Erfouni" /><br />
+          <img src="https://avatars.githubusercontent.com/u/232311059?v=4&s=100" width="64" height="64" alt="@Erfouni" /><br />
           <sub><b>@Erfouni</b></sub>
         </a>
       </td>
       <td align="center" valign="top" width="16.66%">
         <a href="https://github.com/bercedev">
-          <img src="https://github.com/bercedev.png?size=64" width="64" height="64" alt="@bercedev" /><br />
+          <img src="https://avatars.githubusercontent.com/u/75228263?v=4&s=100" width="64" height="64" alt="@bercedev" /><br />
           <sub><b>@bercedev</b></sub>
         </a>
       </td>
       <td align="center" valign="top" width="16.66%">
         <a href="https://github.com/Gokulnaath07">
-          <img src="https://github.com/Gokulnaath07.png?size=64" width="64" height="64" alt="@Gokulnaath07" /><br />
+          <img src="https://avatars.githubusercontent.com/u/69805954?v=4&s=100" width="64" height="64" alt="@Gokulnaath07" /><br />
           <sub><b>@Gokulnaath07</b></sub>
         </a>
       </td>
       <td align="center" valign="top" width="16.66%">
         <a href="https://github.com/tyza66">
-          <img src="https://github.com/tyza66.png?size=64" width="64" height="64" alt="@tyza66" /><br />
+          <img src="https://avatars.githubusercontent.com/u/83948628?v=4&s=100" width="64" height="64" alt="@tyza66" /><br />
           <sub><b>@tyza66</b></sub>
         </a>
       </td>
       <td align="center" valign="top" width="16.66%">
         <a href="https://github.com/rahul05ranjan">
-          <img src="https://github.com/rahul05ranjan.png?size=64" width="64" height="64" alt="@rahul05ranjan" /><br />
+          <img src="https://avatars.githubusercontent.com/u/11793455?v=4&s=100" width="64" height="64" alt="@rahul05ranjan" /><br />
           <sub><b>@rahul05ranjan</b></sub>
+        </a>
+      </td>
+      <td align="center" valign="top" width="16.66%">
+        <a href="https://github.com/MbappeWU">
+          <img src="https://avatars.githubusercontent.com/u/41976297?v=4&s=100" width="64" height="64" alt="@MbappeWU" /><br />
+          <sub><b>@MbappeWU</b></sub>
         </a>
       </td>
     </tr>
     <tr>
       <td align="center" valign="top" width="16.66%">
-        <a href="https://github.com/bfs2021">
-          <img src="https://github.com/bfs2021.png?size=64" width="64" height="64" alt="@bfs2021" /><br />
-          <sub><b>@bfs2021</b></sub>
-        </a>
-      </td>
-      <td align="center" valign="top" width="16.66%">
-        <a href="https://github.com/MbappeWU">
-          <img src="https://github.com/MbappeWU.png?size=64" width="64" height="64" alt="@MbappeWU" /><br />
-          <sub><b>@MbappeWU</b></sub>
-        </a>
-      </td>
-      <td align="center" valign="top" width="16.66%">
         <a href="https://github.com/madhavidayma21">
-          <img src="https://github.com/madhavidayma21.png?size=64" width="64" height="64" alt="@madhavidayma21" /><br />
+          <img src="https://avatars.githubusercontent.com/u/98448374?v=4&s=100" width="64" height="64" alt="@madhavidayma21" /><br />
           <sub><b>@madhavidayma21</b></sub>
         </a>
       </td>
       <td align="center" valign="top" width="16.66%">
         <a href="https://github.com/dannyward630">
-          <img src="https://github.com/dannyward630.png?size=64" width="64" height="64" alt="@dannyward630" /><br />
+          <img src="https://avatars.githubusercontent.com/u/71604164?v=4&s=100" width="64" height="64" alt="@dannyward630" /><br />
           <sub><b>@dannyward630</b></sub>
         </a>
       </td>
       <td align="center" valign="top" width="16.66%">
         <a href="https://github.com/IENVYshanks">
-          <img src="https://github.com/IENVYshanks.png?size=64" width="64" height="64" alt="@IENVYshanks" /><br />
+          <img src="https://avatars.githubusercontent.com/u/139435017?v=4&s=100" width="64" height="64" alt="@IENVYshanks" /><br />
           <sub><b>@IENVYshanks</b></sub>
         </a>
       </td>
       <td align="center" valign="top" width="16.66%">
+        <a href="https://github.com/jamesyshd19-cmyk">
+          <img src="https://avatars.githubusercontent.com/u/335269212?v=4&s=100" width="64" height="64" alt="@jamesyshd19-cmyk" /><br />
+          <sub><b>@jamesyshd19-cmyk</b></sub>
+        </a>
+      </td>
+      <td align="center" valign="top" width="16.66%">
         <a href="https://github.com/jwalith4418-Mj">
-          <img src="https://github.com/jwalith4418-Mj.png?size=64" width="64" height="64" alt="@jwalith4418-Mj" /><br />
+          <img src="https://avatars.githubusercontent.com/u/232281058?v=4&s=100" width="64" height="64" alt="@jwalith4418-Mj" /><br />
           <sub><b>@jwalith4418-Mj</b></sub>
+        </a>
+      </td>
+      <td align="center" valign="top" width="16.66%">
+        <a href="https://github.com/helmipradita">
+          <img src="https://avatars.githubusercontent.com/u/50313181?v=4&s=100" width="64" height="64" alt="@helmipradita" /><br />
+          <sub><b>@helmipradita</b></sub>
         </a>
       </td>
     </tr>
   </tbody>
 </table>
 <!-- ALL-CONTRIBUTORS-LIST:END -->
+
+Earlier contributors whose GitHub accounts are no longer available: HarshRajSinghania, bfs2021.
 
 See the [full contributor graph on GitHub](https://github.com/GustavoBaranda/chatflow-agent/graphs/contributors) or check the [Contributing](#-contributing) section to join the project.
 
