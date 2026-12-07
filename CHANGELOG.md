@@ -16,6 +16,8 @@ Versioning / Versionado: [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-07
+
 ### Added
 - **`GeminiEngine` constructor validation:** `timeout_seconds` must be a finite number of seconds greater than 0 and is stored as `float`. `max_retries` must be an exact integer greater than or equal to 0. `base_delay` and `max_delay` must be finite numbers of seconds greater than or equal to 0 and are stored as `float`. Booleans, negatives, `nan`, `inf`, `None`, strings, and integers too large to convert to `float` raise `ConfigurationError`. `0` stays valid for `max_retries`, `base_delay`, and `max_delay`, and `max_delay` may be lower than `base_delay`. The constructor signature, defaults, positional arguments, and retry formula are unchanged. `timeout_seconds` remains the total bound for each attempt.
 - **Keyword-only retry settings on `OpenAIEngine` and `AnthropicEngine`** ([#241](https://github.com/GustavoBaranda/chatflow-agent/issues/241)): both constructors accept `max_retries: int = 3`, `base_delay: float = 1.0`, and `max_delay: float = 10.0` as keyword-only arguments. Existing positional calls keep the previous defaults and backoff formula. Invalid values, including booleans, negatives, and non-finite numbers, raise `ConfigurationError`. `0` is allowed. `GeminiEngine` is unchanged.
@@ -314,6 +316,8 @@ If you are upgrading from v0.2.0:
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-07
+
 ### Agregado
 - **Validación del constructor de `GeminiEngine`:** `timeout_seconds` tiene que ser un número finito de segundos mayor que 0 y se guarda como `float`. `max_retries` tiene que ser un entero exacto mayor o igual que 0. `base_delay` y `max_delay` tienen que ser números finitos de segundos mayores o iguales que 0 y se guardan como `float`. Los booleanos, negativos, `nan`, `inf`, `None`, cadenas y enteros demasiado grandes para convertirse a `float` lanzan `ConfigurationError`. `0` sigue siendo válido para `max_retries`, `base_delay` y `max_delay`, y `max_delay` puede ser menor que `base_delay`. La firma del constructor, los valores por defecto, los argumentos posicionales y la fórmula de reintento no cambian. `timeout_seconds` sigue siendo el límite total de cada intento.
 - **Ajustes de reintento solo por palabra clave en `OpenAIEngine` y `AnthropicEngine`** ([#241](https://github.com/GustavoBaranda/chatflow-agent/issues/241)): ambos constructores aceptan `max_retries: int = 3`, `base_delay: float = 1.0` y `max_delay: float = 10.0` solo por palabra clave. Las llamadas posicionales existentes conservan los valores por defecto y la fórmula de backoff anteriores. Los valores inválidos, incluidos booleanos, negativos y números no finitos, lanzan `ConfigurationError`. `0` está permitido. `GeminiEngine` no cambia.
@@ -605,3 +609,15 @@ Si ya instalaste o integraste la versión v0.2.0:
 1. **Configurá `WHATSAPP_APP_SECRET`:** Agregá tu App Secret de Meta a las variables de entorno y pasalo a `WhatsAppChannel(..., app_secret=os.environ["WHATSAPP_APP_SECRET"])`. Si estás testeando localmente sin firma, pasá explícitamente `verify_signature=False`.
 2. **Actualizá el parseo de respuesta del Webhook:** Si tenías clientes o scripts esperando el campo sincrónico `reply` en el JSON de respuesta de POST `/webhook`, actualizalos para esperar `{"status": "success", "messages_queued": N}`.
 3. **Reducí el valor de `max_turns`:** Si tu configuración anterior inflaba `max_turns` para contar mensajes sueltos (por ejemplo, `max_turns=40` para retener unos ~10 turnos reales), reducilo al número real de turnos deseados (por ejemplo, bajalo a `max_turns=10`). Mantener el número anterior retendrá aproximadamente 4 veces más contexto que antes.
+
+[Unreleased]: https://github.com/GustavoBaranda/chatflow-agent/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/GustavoBaranda/chatflow-agent/compare/v0.4.0...v0.4.1
+[0.4.0]: https://github.com/GustavoBaranda/chatflow-agent/compare/v0.4.0rc3...v0.4.0
+[0.4.0rc3]: https://github.com/GustavoBaranda/chatflow-agent/compare/v0.4.0rc2...v0.4.0rc3
+[0.4.0rc2]: https://github.com/GustavoBaranda/chatflow-agent/compare/v0.4.0rc1...v0.4.0rc2
+[0.4.0rc1]: https://github.com/GustavoBaranda/chatflow-agent/compare/v0.3.4...v0.4.0rc1
+[0.3.4]: https://github.com/GustavoBaranda/chatflow-agent/compare/v0.3.3...v0.3.4
+[0.3.3]: https://github.com/GustavoBaranda/chatflow-agent/compare/v0.3.2...v0.3.3
+[0.3.2]: https://github.com/GustavoBaranda/chatflow-agent/compare/v0.3.1...v0.3.2
+[0.3.1]: https://github.com/GustavoBaranda/chatflow-agent/compare/v0.3.0...v0.3.1
+[0.3.0]: https://github.com/GustavoBaranda/chatflow-agent/compare/v0.2.0...v0.3.0
