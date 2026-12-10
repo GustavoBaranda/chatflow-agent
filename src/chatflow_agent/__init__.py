@@ -22,6 +22,7 @@ from chatflow_agent.exceptions import (
     CrossLoopTurnError,
     DependencyError,
     JsonCodecError,
+    MessageDedupNotSupportedError,
     ProviderError,
     ReentrantTurnError,
     SessionDeletedError,
@@ -80,5 +81,6 @@ __all__ = [
     "ProviderError",
     "CrossLoopTurnError",
     "ReentrantTurnError",
+    "MessageDedupNotSupportedError",
     "SessionDeletedError",
 ]

@@ -93,6 +93,17 @@ class SessionDeletedError(ChatFlowError):
     """Raised when a turn tries to store a message in a session that was deleted meanwhile."""
 
 
+class MessageDedupNotSupportedError(ChatFlowError):
+    """Raised when a store is asked to deduplicate a message id it does not record.
+
+    ``BaseSessionStore`` does not accept ids. A custom store implements deduplication
+    by overriding ``is_message_processed`` and ``record_processed_message`` and setting
+    ``supports_message_dedup = True``. Setting the flag without those overrides still
+    raises. Leaving the flag ``False`` is the explicit opt-out: callers such as
+    ``WhatsAppChannel`` fail closed instead of treating every id as new.
+    """
+
+
 class JsonCodecError(ChatFlowError):
     """Raised when a value cannot be prepared for JSON encoding."""
 
