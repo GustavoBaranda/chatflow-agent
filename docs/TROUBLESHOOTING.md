@@ -103,6 +103,7 @@ SECURITY WARNING: Webhook signature verification is DISABLED (verify_signature=F
 | 400 | `Invalid Content-Length header` | `Content-Length` is not a valid number. |
 | 413 | `Payload size exceeds maximum limit of ... bytes` / `Payload body exceeds maximum limit of ... bytes` | The body is larger than `max_body_size` (1 MiB by default). |
 | 400 | `Invalid JSON payload` / `JSON payload must be an object` | The body is not valid JSON, or is not a JSON object. |
+| 500 | `Message deduplication is not available` | The attached `BaseSessionStore` does not record message ids. `SessionStore` and `SQLiteSessionStore` already do. A custom store overrides `is_message_processed()` and `record_processed_message()` and sets `supports_message_dedup = True`. The webhook does not queue the message, so a retry is not treated as a duplicate. |
 
 ### Turns run but no replies are sent
 
