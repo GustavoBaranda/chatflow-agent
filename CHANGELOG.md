@@ -16,6 +16,10 @@ Versioning / Versionado: [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Fixed
+
+- **Custom session stores no longer accept every message id** ([#261](https://github.com/GustavoBaranda/chatflow-agent/issues/261)). `BaseSessionStore.is_message_processed()` and `record_processed_message()` raise `MessageDedupNotSupportedError` and do not store the id. `supports_message_dedup` defaults to `False`. A store that records ids overrides both methods and sets `supports_message_dedup = True`; setting the flag alone still raises. `SessionStore`, `SQLiteSessionStore`, and subclasses that inherit those implementations are unchanged, including SQLite schema, TTL, and admission. A custom store that never calls the methods needs no change. A custom store that called the inherited methods and treated `True` as "new" must implement both methods before `WhatsAppChannel` will queue its messages; otherwise the webhook returns HTTP 500 and does not record the id.
+
 ## [0.4.1] - 2026-12-07
 
 ### Added
@@ -315,6 +319,10 @@ If you are upgrading from v0.2.0:
 ## Español
 
 ## [Unreleased]
+
+### Corregido
+
+- **Las tiendas de sesión personalizadas ya no aceptan todos los ids de mensaje** ([#261](https://github.com/GustavoBaranda/chatflow-agent/issues/261)). `BaseSessionStore.is_message_processed()` y `record_processed_message()` lanzan `MessageDedupNotSupportedError` y no guardan el id. `supports_message_dedup` vale `False` por defecto. Una tienda que registra ids sobrescribe ambos métodos y asigna `supports_message_dedup = True`; poner solo el indicador sigue lanzando. `SessionStore`, `SQLiteSessionStore` y las subclases que heredan esas implementaciones no cambian, incluido el esquema SQLite, el TTL y la admisión. Una tienda personalizada que nunca llama a esos métodos no necesita cambios. Una tienda que llamaba a los métodos heredados y tomaba `True` como "nuevo" tiene que implementar ambos métodos para que `WhatsAppChannel` encole sus mensajes; si no, el webhook responde HTTP 500 y no registra el id.
 
 ## [0.4.1] - 2026-12-07
 
