@@ -35,7 +35,11 @@ from chatflow_agent.core.runner import (
     _TurnTimeout,
     _within,
 )
-from chatflow_agent.exceptions import ConfigurationError, DependencyError
+from chatflow_agent.exceptions import (
+    ConfigurationError,
+    DependencyError,
+    MessageDedupNotSupportedError,
+)
 from chatflow_agent.types import AgentResponse
 
 logger = logging.getLogger("chatflow_agent.whatsapp")
@@ -406,9 +410,20 @@ class WhatsAppChannel(BaseChannel):
                 # runs in a worker thread, so other requests and sessions keep going meanwhile.
                 if runner and hasattr(runner, "session_store") and runner.session_store:
                     store = runner.session_store
-                    is_new = await _run_blocking(
-                        store, functools.partial(store.record_processed_message, wamid)
-                    )
+                    try:
+                        is_new = await _run_blocking(
+                            store, functools.partial(store.record_processed_message, wamid)
+                        )
+                    except MessageDedupNotSupportedError:
+                        logger.error(
+                            "Refusing WhatsApp admission: %s does not implement "
+                            "message deduplication.",
+                            type(store).__name__,
+                        )
+                        raise HTTPException(
+                            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                            detail="Message deduplication is not available",
+                        ) from None
                     if not is_new:
                         logger.info(f"Skipping duplicate wamid: {wamid}")
                         continue

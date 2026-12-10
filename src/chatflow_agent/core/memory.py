@@ -16,13 +16,14 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
 from types import TracebackType
-from typing import Any, TypeVar, cast
+from typing import Any, ClassVar, NoReturn, TypeVar, cast
 
 from chatflow_agent.core.agent import Agent
 from chatflow_agent.core.json_codec import dumps_json
 from chatflow_agent.exceptions import (
     ConfigurationError,
     CrossLoopTurnError,
+    MessageDedupNotSupportedError,
     SessionDeletedError,
 )
 from chatflow_agent.types import Message, Role
@@ -199,7 +200,15 @@ class SessionContext:
 
 
 class BaseSessionStore(ABC):
-    """Abstract interface for session registries."""
+    """Abstract interface for session registries.
+
+    Message deduplication is not provided here. ``supports_message_dedup`` stays
+    ``False`` unless a subclass records ids itself. The inherited
+    ``is_message_processed`` and ``record_processed_message`` raise
+    ``MessageDedupNotSupportedError`` instead of treating every id as new.
+    """
+
+    supports_message_dedup: ClassVar[bool] = False
 
     @abstractmethod
     def get_or_create(
@@ -233,16 +242,40 @@ class BaseSessionStore(ABC):
 
 
     def is_message_processed(self, message_id: str) -> bool:
-        """Return True if message_id was already recorded."""
-        return False
+        """Return True if message_id was already recorded.
+
+        The base implementation does not look at ``message_id``. It raises
+        ``MessageDedupNotSupportedError``.
+        """
+        self._refuse_unimplemented_dedup("is_message_processed")
 
     def record_processed_message(self, message_id: str) -> bool:
-        """Atomically record message_id. Returns True if new, False if duplicate."""
-        return True
+        """Atomically record message_id. Returns True if new, False if duplicate.
+
+        The base implementation does not store ``message_id``. It raises
+        ``MessageDedupNotSupportedError``.
+        """
+        self._refuse_unimplemented_dedup("record_processed_message")
+
+    def _refuse_unimplemented_dedup(self, method: str) -> NoReturn:
+        """Fail closed when this class does not record message ids."""
+        cls = type(self)
+        if cls.supports_message_dedup:
+            raise MessageDedupNotSupportedError(
+                f"{cls.__name__} sets supports_message_dedup but does not override {method}()."
+            )
+        raise MessageDedupNotSupportedError(
+            f"{cls.__name__} does not implement message deduplication "
+            f"({method}() was not overridden). "
+            "Override is_message_processed() and record_processed_message() and set "
+            "supports_message_dedup = True. The default does not accept message ids."
+        )
 
 
 class SessionStore(BaseSessionStore):
     """In-memory session registry with thread-safe at-most-once dedup (TTL + cap).
+
+    ``supports_message_dedup`` is ``True``. Dedup is implemented by the methods below.
 
     Deduplication covers Meta's 7-day retry window using an 8-day default TTL.
     Entries are capped at 10,000 and purged amortized every 5 minutes.
@@ -253,6 +286,7 @@ class SessionStore(BaseSessionStore):
     cross-thread lock for direct ``get`` / ``delete`` calls.
     """
 
+    supports_message_dedup: ClassVar[bool] = True
     _DEDUP_TTL_SECONDS: float = DEFAULT_DEDUP_TTL_SECONDS
     _DEDUP_MAX_ENTRIES: int = 10_000
     _DEDUP_PURGE_INTERVAL: float = 300.0          # throttle: purge at most every 5 min
@@ -1090,6 +1124,9 @@ class SQLiteSessionContext(SessionContext):
 class SQLiteSessionStore(BaseSessionStore):
     """Persistent SQLite session registry.
 
+    ``supports_message_dedup`` is ``True``. Dedup is the existing
+    ``chatflow_processed_messages`` table; this class does not change that schema.
+
     Stores conversation state, dialogue turns, active agent pointers, and deduplication
     records in a local or volume-mounted SQLite database with zero external dependencies.
 
@@ -1125,6 +1162,8 @@ class SQLiteSessionStore(BaseSessionStore):
         for the session starts a new, empty one. Deleting a session erases its data; it
         does not stop new messages from creating a session with the same id again.
     """
+
+    supports_message_dedup: ClassVar[bool] = True
 
     def __init__(
         self,

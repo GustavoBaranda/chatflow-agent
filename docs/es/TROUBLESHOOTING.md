@@ -103,6 +103,7 @@ SECURITY WARNING: Webhook signature verification is DISABLED (verify_signature=F
 | 400 | `Invalid Content-Length header` | `Content-Length` no es un número válido. |
 | 413 | `Payload size exceeds maximum limit of ... bytes` / `Payload body exceeds maximum limit of ... bytes` | El cuerpo supera `max_body_size` (1 MiB por defecto). |
 | 400 | `Invalid JSON payload` / `JSON payload must be an object` | El cuerpo no es JSON válido o no es un objeto JSON. |
+| 500 | `Message deduplication is not available` | El `BaseSessionStore` asociado no registra ids de mensaje. `SessionStore` y `SQLiteSessionStore` ya lo hacen. Una tienda personalizada sobrescribe `is_message_processed()` y `record_processed_message()` y asigna `supports_message_dedup = True`. El webhook no encola el mensaje, así que un reintento no se trata como duplicado. |
 
 ### Los turnos se ejecutan pero no se envían respuestas
 
