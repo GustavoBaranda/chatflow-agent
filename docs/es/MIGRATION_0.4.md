@@ -4,6 +4,8 @@
 
 Esta guía describe todo lo que necesitas saber al actualizar **`chatflow-agent`** desde **`v0.3.4`** hacia **`0.4.0`**.
 
+> **Versión estable actual: `0.4.1` (2026-12-07).** Instala `pip install chatflow-agent` o `pip install chatflow-agent==0.4.1`. Los cuatro cambios incompatibles de abajo siguen siendo el camino de actualización desde `0.3.4` hacia la línea `0.4`, y las llamadas posicionales de `0.4.0` siguen funcionando. `0.4.1` agrega opciones compatibles solo por palabra clave (ajustes de reintento y `attempt_timeout_seconds` en `OpenAIEngine` / `AnthropicEngine`, `Runner.run(..., *, turn_timeout=None)`, `TelegramChannel(..., *, turn_timeout=None)`). Un cambio de comportamiento puede afectar código que ya corría en `0.4.0`: `SessionStore` y `SQLiteSessionStore` rechazan `dedup_ttl_hours` fuera del rango finito `(0, 1000000]` con `ConfigurationError`, incluidos `0`, negativos, bools y cadenas numéricas como `"48"`. Convierte los valores de entorno con `float(...)` antes de pasarlos. `/reset` de `CLIChannel` ahora limpia el historial mediante `Runner.reset_session()`. El detalle está en el [registro de `0.4.1`](../../CHANGELOG.md#041---2026-12-07-1).
+
 * **[1. ¿Quiénes deben realizar cambios?](#1-quiénes-deben-realizar-cambios)**
 * **[2. Cambios incompatibles confirmados (`v0.3.4` → `0.4.0`)](#2-cambios-incompatibles-confirmados-v034--040)**
   * [2.1. `GeminiEngine` utiliza la API REST de Gemini mediante `httpx` en lugar de `google-genai`](#21-geminiengine-utiliza-la-api-rest-de-gemini-mediante-httpx-en-lugar-de-google-genai)
