@@ -14,7 +14,7 @@
 [![Code style: ruff](https://img.shields.io/badge/code%20style-ruff-000000.svg)](https://github.com/astral-sh/ruff)
 [![Checked with mypy](https://img.shields.io/badge/mypy-checked-blue.svg)](https://mypy-lang.org/)
 
-🌐 **Idioma:** [English](README.md) | **Español** · [Arquitectura](docs/es/ARCHITECTURE.md) · [Solución de Problemas](docs/es/TROUBLESHOOTING.md) · [Changelog](CHANGELOG.md) · [Contribuciones](#-contribuciones) · [Paquete en PyPI](https://pypi.org/project/chatflow-agent/) · [Reportar Issue](https://github.com/GustavoBaranda/chatflow-agent/issues)
+🌐 **Idioma:** [English](README.md) | **Español** · [Alcance y limitaciones](#alcance-y-limitaciones) · [Arquitectura](docs/es/ARCHITECTURE.md) · [Solución de Problemas](docs/es/TROUBLESHOOTING.md) · [Changelog](CHANGELOG.md) · [Contribuciones](#-contribuciones) · [Paquete en PyPI](https://pypi.org/project/chatflow-agent/) · [Reportar Issue](https://github.com/GustavoBaranda/chatflow-agent/issues)
 
 > **Construye equipos de agentes autónomos para WhatsApp, Telegram, aplicaciones de webhook personalizadas y CLI en Python con un núcleo ligero y agnóstico al proveedor.**
 
@@ -34,19 +34,20 @@ pip install chatflow-agent
 ## Tabla de contenidos
 
 1. [Características principales](#características-principales)
-2. [Instalación y requisitos](#instalación-y-requisitos)
-3. [Inicio rápido](#inicio-rápido)
-4. [Nuestros colaboradores](#nuestros-colaboradores)
-5. [Proveedores compatibles y configuración](#proveedores-compatibles-y-configuración)
-6. [Agentes, herramientas y handoffs](#agentes-herramientas-y-handoffs)
-7. [Sesiones, persistencia y concurrencia](#sesiones-persistencia-y-concurrencia)
-8. [Idempotencia de tools y efectos secundarios](#idempotencia-de-tools-y-efectos-secundarios)
-9. [Canales disponibles](#canales-disponibles)
-10. [Ejemplos de uso](#ejemplos-de-uso)
-11. [Documentación técnica](#documentación-técnica)
-12. [Contribuciones](#-contribuciones)
-13. [Apoyo al proyecto](#-apoyo-al-proyecto)
-14. [Licencia](#licencia)
+2. [Alcance y limitaciones](#alcance-y-limitaciones)
+3. [Instalación y requisitos](#instalación-y-requisitos)
+4. [Inicio rápido](#inicio-rápido)
+5. [Nuestros colaboradores](#nuestros-colaboradores)
+6. [Proveedores compatibles y configuración](#proveedores-compatibles-y-configuración)
+7. [Agentes, herramientas y handoffs](#agentes-herramientas-y-handoffs)
+8. [Sesiones, persistencia y concurrencia](#sesiones-persistencia-y-concurrencia)
+9. [Idempotencia de tools y efectos secundarios](#idempotencia-de-tools-y-efectos-secundarios)
+10. [Canales disponibles](#canales-disponibles)
+11. [Ejemplos de uso](#ejemplos-de-uso)
+12. [Documentación técnica](#documentación-técnica)
+13. [Contribuciones](#-contribuciones)
+14. [Apoyo al proyecto](#-apoyo-al-proyecto)
+15. [Licencia](#licencia)
 
 ---
 
@@ -57,6 +58,20 @@ pip install chatflow-agent
 * **Libertad multi-proveedor:** Ejecuta agentes sobre **Google Gemini**, **OpenAI**, **Anthropic Claude**, **xAI Grok**, **DeepSeek**, **Groq** o modelos locales mediante **Ollama** (**Google Gemma**, Llama, Mistral, Qwen, Phi) y **vLLM**, incluso combinando distintos proveedores en un mismo enjambre.
 * **Handoffs autónomos entre pares:** Los agentes delegan conversaciones dinámicamente a especialistas según la intención del usuario, conservando el agente activo y los metadatos de la sesión entre turnos y reinicios del servidor.
 * **Resiliencia en producción:** Serialización por sesión mediante `asyncio.Lock`, ejecución en pool de hilos de trabajo para bases `SQLiteSessionStore` en disco sin bloquear el event loop, rollback automático de historial/agente/metadatos ante errores o timeouts a mitad de turno y escudo anti-500 para webhooks de Meta Cloud API.
+
+---
+
+## Alcance y limitaciones
+
+`chatflow-agent` 0.4.1 ejecuta un turno completo dentro de un proceso. La lista siguiente es ese contrato. No es un calendario de funciones posteriores. Los mecanismos están en [Alcance y límites](docs/es/ARCHITECTURE.md#alcance-y-límites). Lo que se observa al alcanzar un límite está en [Solución de problemas](docs/es/TROUBLESHOOTING.md).
+
+* **Turnos completos.** `Runner.run_async()` termina un turno y devuelve un `AgentResponse`, o restaura el checkpoint y lanza. `BaseEngine.generate_turn_async()` devuelve un `EngineTurnResult` (`text`, `tool_calls`, `raw_response`) cuando la respuesta del proveedor está completa. No hay un método de streaming de tokens.
+* **Concurrencia.** Los turnos de una sesión toman un `asyncio.Lock` para una instancia de almacén y un bucle de eventos en ejecución. Otras sesiones pueden avanzar. `SessionStore` lanza `CrossLoopTurnError` cuando esa sesión ya está en uso en otro bucle. `SQLiteSessionStore` no lanza ese error, y los turnos de bucles distintos pueden intercalarse. Los procesos separados y las instancias de almacén distintas no se coordinan.
+* **SQLite.** Un turno de `Runner` sobre `SQLiteSessionStore` mantiene el historial, el agente activo y los metadatos en memoria y los escribe una vez, al final, en `commit_turn()`. Una caída antes de ese commit deja el turno ya commiteado. Las escrituras hechas fuera de un turno igual se commitean de inmediato. Un almacén en archivo persiste con ese archivo. `SQLiteSessionStore(":memory:")` se pierde al cerrar el almacén o al salir el proceso. `busy_timeout` es de 10 segundos por operación. No es un lock distribuido.
+* **Tools síncronas.** Una tool `def` corre en un hilo de trabajo. Un timeout o una cancelación del turno no la detiene después de haber empezado. Esa sesión queda protegida hasta que el callable retorna o lanza. Las demás sesiones siguen.
+* **Admisión de WhatsApp.** Con un `Runner` vinculado, el canal registra el `wamid`, encola el turno en segundo plano y responde HTTP 200. Si el proceso se detiene después de ese registro y antes de que el turno termine, el id queda guardado y una entrega posterior del mismo `wamid` se omite. Eso es *at-most-once*, no *exactly-once*. Un fallo del proveedor durante el turno en segundo plano no cambia ese HTTP 200; el usuario recibe `fallback_message`. Un almacén que no implementa deduplicación, y una escritura de deduplicación que sigue bloqueada más allá de `busy_timeout`, son otra cosa: esas solicitudes responden HTTP 500 y no registran el id.
+* **Almacenes personalizados.** `BaseSessionStore.supports_message_dedup` vale `False`. Los métodos heredados `is_message_processed()` y `record_processed_message()` lanzan `MessageDedupNotSupportedError` y no guardan el id. Un almacén que registra ids sobrescribe ambos métodos y asigna `supports_message_dedup = True`. Poner el indicador sin esas sobrescrituras sigue lanzando. `SessionStore` y `SQLiteSessionStore` ya registran ids. Un almacén que nunca llama a esos métodos puede dejar el indicador en `False`.
+* **Voz y audio.** No hay una API de voz a texto, de texto a voz ni de audio. Un mensaje de WhatsApp cuyo tipo no es texto, incluida una nota de voz, no se transcribe. Cuando hay credenciales de salida, el canal envía `unsupported_media_message`.
 
 ---
 
@@ -642,6 +657,7 @@ La validación también se aplica cuando el código de la aplicación llama dire
 | `AgentHandoffError` | `ChatFlowError` | Lanzada cuando un handoff apunta a un agente destino desconocido o no autorizado (no declarado en `current_agent.handoffs`). |
 | `ReentrantTurnError` | `ChatFlowError`, `RuntimeError` | Lanzada cuando un turno intenta iniciar otro turno de la misma sesión en línea. |
 | `SessionDeletedError` | `ChatFlowError` | Lanzada cuando la sesión SQLite de un turno en curso se elimina concurrentemente. |
+| `MessageDedupNotSupportedError` | `ChatFlowError` | Lanzada cuando se llama a `is_message_processed()` o `record_processed_message()` en un almacén que no registra ids de mensaje. |
 | `DependencyError` | `ChatFlowError` | Lanzada cuando falta instalar un paquete opcional de proveedor o canal. |
 | `JsonCodecError` | `ChatFlowError` | Lanzada cuando la codificación JSON de metadatos de sesión u otros valores no puede completarse sin una coerción insegura. |
 
@@ -958,7 +974,7 @@ En el directorio [`examples/`](examples/) encontrarás scripts de referencia lis
 
 ## Documentación técnica
 
-* **[Guía de Arquitectura](docs/es/ARCHITECTURE.md):** Explicación detallada del bucle de ejecución interno, esquemas de mensajes, adaptadores de motores y persistencia de sesiones.
+* **[Guía de Arquitectura](docs/es/ARCHITECTURE.md):** Explicación detallada del bucle de ejecución interno, esquemas de mensajes, adaptadores de motores y persistencia de sesiones. [Alcance y límites](docs/es/ARCHITECTURE.md#alcance-y-límites) enuncia las garantías actuales.
 * **[Guía de Migración (0.3.4 → 0.4.0)](docs/es/MIGRATION_0.4.md):** Instrucciones de actualización, cambios incompatibles y nuevas funcionalidades en `0.4.0`.
 * **[Solución de Problemas](docs/es/TROUBLESHOOTING.md):** Errores frecuentes y cómo resolverlos (API keys, actualizaciones desde `0.3.x`, extras opcionales, firmas de WhatsApp, timeouts, bloqueos de SQLite).
 * **[Changelog](CHANGELOG.md):** Historial de versiones, nuevas funcionalidades, avisos de seguridad y cambios incompatibles (breaking changes).
