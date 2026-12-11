@@ -103,7 +103,7 @@ SECURITY WARNING: Webhook signature verification is DISABLED (verify_signature=F
 | 400 | `Invalid Content-Length header` | `Content-Length` is not a valid number. |
 | 413 | `Payload size exceeds maximum limit of ... bytes` / `Payload body exceeds maximum limit of ... bytes` | The body is larger than `max_body_size` (1 MiB by default). |
 | 400 | `Invalid JSON payload` / `JSON payload must be an object` | The body is not valid JSON, or is not a JSON object. |
-| 500 | `Message deduplication is not available` | The attached `BaseSessionStore` does not record message ids. `SessionStore` and `SQLiteSessionStore` already do. A custom store overrides `is_message_processed()` and `record_processed_message()` and sets `supports_message_dedup = True`. The webhook does not queue the message, so a retry is not treated as a duplicate. |
+| 500 | `Message deduplication is not available` | The attached `BaseSessionStore` does not record message ids. `supports_message_dedup` is `False` unless the store overrides `is_message_processed()` and `record_processed_message()` and sets `supports_message_dedup = True`. Setting the flag alone still raises `MessageDedupNotSupportedError`. `SessionStore` and `SQLiteSessionStore` already record ids. The webhook does not queue the message and does not store the id, so a retry is not treated as a duplicate. |
 
 ### Turns run but no replies are sent
 
@@ -112,6 +112,12 @@ WhatsAppChannel created without outbound credentials (access_token and/or phone_
 ```
 
 **Fix:** pass both `access_token` and `phone_number_id`.
+
+### A recorded WhatsApp message never gets a reply after a restart
+
+**Cause:** admission is at-most-once when a `Runner` is attached. The channel calls `record_processed_message(wamid)` before the background turn and then returns HTTP 200. If the process stops after that record and before the turn finishes, the id stays stored. A later delivery of the same `wamid` is skipped, and the turn is not run again. This is not exactly-once delivery.
+
+**Fix:** treat the missing reply as a lost turn. Do not expect Meta's retry of that `wamid` to run it. Provider failures during the background turn are a different case: the HTTP response was already 200, and the user receives `fallback_message`. HTTP 500 from a store that does not implement deduplication, or from a SQLite lock that outlasts `busy_timeout`, means the id was not stored, so the retry is not skipped. See [Scope and limits](ARCHITECTURE.md#scope-and-limits).
 
 ---
 
@@ -134,6 +140,12 @@ Waiting in the queue does not consume `llm_timeout_seconds`, so a message can ta
 **Cause:** the turn exceeded `turn_timeout` seconds and raised `asyncio.TimeoutError` (the built-in `TimeoutError` on Python 3.11+). `Runner.run()` forwards the same keyword-only value and raises the same error. The limit starts once the turn holds its session, so waiting behind other turns of the same session does not count. The turn is cancelled and the session (history, active agent, metadata) is restored before the error is raised.
 
 **Fix:** raise `turn_timeout`, or pass `None` (the default) for no limit. A synchronous (`def`) tool that was already running keeps running in its worker thread after the timeout (and in `Runner.run()`, closing the private event loop waits for that thread in the default executor before raising `TimeoutError`, for at most 300 seconds on Python 3.12+); see [Production Resilience & Concurrency](../README.md#production-resilience--concurrency) in the README.
+
+### The next turn of the same session waits after a synchronous tool
+
+**Cause:** a `def` tool that has already started runs on a worker thread. `turn_timeout`, WhatsApp `llm_timeout_seconds`, and cancellation do not stop it. `Runner` fences that session until the callable returns or raises. Other sessions are not fenced by that work. `TimeoutError` or `fallback_message` can be returned while the tool is still running.
+
+**Fix:** put timeouts on the tool's own I/O, and make external side effects idempotent. The conversational rollback does not undo them. On `Runner.run()`, Python 3.12+ stops the executor wait after 300 seconds; the session stays fenced until the callable finishes. See [Scope and limits](ARCHITECTURE.md#scope-and-limits).
 
 ### An engine call takes longer than `timeout`
 
@@ -159,6 +171,12 @@ Waiting in the queue does not consume `llm_timeout_seconds`, so a message can ta
 **Cause:** `SQLiteSessionStore(":memory:")` keeps data in a shared-cache in-memory database. It does not use WAL, and its data is lost when the store is closed or the process exits.
 
 **Fix:** use a file path, such as `SQLiteSessionStore("sessions.db")`, for persistence. File-backed stores use WAL.
+
+### A crash during a turn left the previous conversation
+
+**Cause:** a `Runner` turn on `SQLiteSessionStore` buffers history, the active agent, and metadata, and writes them once in `commit_turn()` when the turn is about to return. A crash before that commit leaves the previous committed turn. Writes made outside a turn still commit immediately. `:memory:` data is also lost when the process exits, including after a commit inside that process.
+
+**Fix:** use a file path when the conversation must survive a restart. Do not expect several processes on one SQLite file to serialize sessions. `busy_timeout` waits 10 seconds for one operation and is not a distributed lock. See [Scope and limits](ARCHITECTURE.md#scope-and-limits).
 
 ### Worker threads or files stay open after shutdown
 
