@@ -8,6 +8,40 @@ This document describes the internal architecture, runtime invariants, concurren
 
 ---
 
+## Scope and limits
+
+`chatflow-agent` 0.4.1 guarantees one complete turn inside one process. The items below are limits of this implementation. They are not a list of work committed for a later version. The README states the same contract in [Scope and limits](../README.md#scope-and-limits). Later sections describe the mechanisms; this section is the boundary.
+
+### Complete turns
+
+`Runner.run_async()` runs the turn until it can return `AgentResponse`, or it restores the checkpoint and raises. The only provider method is [`BaseEngine.generate_turn_async()`](../src/chatflow_agent/core/engines/base.py). It returns one [`EngineTurnResult`](../src/chatflow_agent/core/engines/base.py) with `text`, `tool_calls`, and `raw_response` after the HTTP response is complete. Engines do not take a streaming flag, do not yield tokens, and do not expose a partial-result callback. The sequence is in [section 3](#3-turn-lifecycle--execution-flow).
+
+### Concurrency
+
+A session lock covers one store instance and one running event loop. Turns of other sessions are not held by that lock. `SessionStore` raises [`CrossLoopTurnError`](../src/chatflow_agent/exceptions.py) when the same session is already in use on another loop, and it drops the idle lock when the last turn on that loop finishes. `SQLiteSessionStore` keeps one lock per `(event loop, session_id)` and does not raise `CrossLoopTurnError`; turns from different loops can interleave. Neither store serializes separate processes or separate store instances. SQLite's `busy_timeout` of 10 seconds waits for one database operation. It is not a distributed lock. A tool, or a task or thread that tool starts, cannot start another turn of the same session: `run_async()` and `run()` raise `ReentrantTurnError`. `spawn_turn()` queues a follow-up after the current turn. Detail is in [section 4.2](#42-orchestration-concurrency--turn-lifecycle-corerunnerpy) and [Lock Scope](#46-session-stores-sqlite-concurrency--worker-offloading-corememorypy).
+
+### SQLite
+
+During a `Runner` turn, `SQLiteSessionContext` changes memory only. `commit_turn()` writes history, the active agent, and metadata once, in one `BEGIN IMMEDIATE` transaction, when the turn is about to return. A crash before that commit leaves the previous committed turn. `add_message()`, `update_metadata()`, and `set_active_agent()` outside a turn still commit immediately. A file-backed store uses WAL and `synchronous=NORMAL` and keeps that file across process restarts. `SQLiteSessionStore(":memory:")` uses a shared cache, does not enable WAL, and loses its data when the store is closed or the process exits. Only an exact file-backed `SQLiteSessionStore` (`type(store) is SQLiteSessionStore`) offloads those calls to its four worker threads. Subclasses, custom stores, and `:memory:` stores are not offloaded. The journal is in [section 4.3](#43-checkpoints-failure-atomicity--rollback-corerunnerpy-corememorypy).
+
+### Synchronous tools
+
+A `def` tool runs on a worker thread. Cancelling the awaiting task, `turn_timeout`, or WhatsApp `llm_timeout_seconds` does not stop that callable after it has started. `Runner` fences the same `(store, session_id)` until the callable returns or raises, including after the timeout has already been reported. Other sessions are not fenced by that work. `Runner.run()` then waits for its private loop's default executor before raising `TimeoutError`; on Python 3.12+ that wait stops after 300 seconds and can raise while the callable is still running. The session stays fenced until the callable finishes. See [Synchronous Tool Cancellation Barrier](#42-orchestration-concurrency--turn-lifecycle-corerunnerpy).
+
+### WhatsApp admission
+
+With an attached `Runner`, `WhatsAppChannel` calls `store.record_processed_message(wamid)` before it enqueues the background turn, then returns HTTP 200. `Runner` always has a session store. If the process stops after that record and before the background turn finishes, the id remains stored. A later delivery of the same `wamid` is skipped and the turn is not run again. That is at-most-once admission, not exactly-once delivery. Provider failures inside the background turn are caught, answered to the user with `fallback_message`, and do not change the HTTP 200 already returned. Two admission failures are different: `MessageDedupNotSupportedError` returns HTTP 500 with `detail` `Message deduplication is not available` and does not record the id, and a deduplication write that stays locked past `busy_timeout` also returns HTTP 500 without recording the id. In both of those cases a later retry is not skipped as a duplicate. See [section 4.7](#47-channels--webhook-security-channels).
+
+### Custom session stores
+
+`BaseSessionStore.supports_message_dedup` is `False`. The inherited `is_message_processed()` and `record_processed_message()` raise [`MessageDedupNotSupportedError`](../src/chatflow_agent/exceptions.py) and do not accept the id. A custom store that records ids overrides both methods and sets `supports_message_dedup = True`. Setting the flag without overriding the methods still raises. Overriding only one method leaves the other one raising. A store that never calls the methods can leave the flag `False`; constructing it does not require a dedup implementation. `SessionStore`, `SQLiteSessionStore`, and subclasses that inherit those methods already set the flag and keep their current TTL and SQL. The dedup paragraph in [section 4.6](#46-session-stores-sqlite-concurrency--worker-offloading-corememorypy) is the same contract.
+
+### Speech and audio
+
+The package has no speech-to-text, text-to-speech, or audio API. Channels do not transcribe audio. A WhatsApp `messages` item whose `type` is not `text` is not sent to the engine. When `access_token` and `phone_number_id` are set, the background task sends `unsupported_media_message`. `reaction` and `system` events are acknowledged and ignored.
+
+---
+
 ## 1. Architectural Principles
 
 1. **Async-First Execution with Event-Loop Protection:** Core evaluation (`Runner.run_async`, engines, tools, and channels) runs natively on `asyncio`. Blocking disk I/O is offloaded to a dedicated worker thread pool only for an exact, file-backed `SQLiteSessionStore` instance (`type(store) is SQLiteSessionStore`); subclasses and custom stores are not automatically offloaded.
@@ -343,6 +377,7 @@ Exception
       ├── CrossLoopTurnError        (also subclasses RuntimeError; SessionStore turn already running on another event loop)
       ├── ReentrantTurnError        (also subclasses RuntimeError; raised on same-session inline re-entry)
       ├── SessionDeletedError       (SQLite only: raised when a stored session is deleted concurrently mid-turn)
+      ├── MessageDedupNotSupportedError (raised when a store is asked to record an id it does not persist)
       ├── JsonCodecError            (raised when a value cannot be prepared for JSON encoding)
       └── ChannelError              (channels/base.py; raised when a channel operation fails or has no Runner attached)
 ```

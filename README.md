@@ -14,7 +14,7 @@
 [![Code style: ruff](https://img.shields.io/badge/code%20style-ruff-000000.svg)](https://github.com/astral-sh/ruff)
 [![Checked with mypy](https://img.shields.io/badge/mypy-checked-blue.svg)](https://mypy-lang.org/)
 
-🌐 **Language:** **English** | [Español](README.es.md) · [Architecture](docs/ARCHITECTURE.md) · [Troubleshooting](docs/TROUBLESHOOTING.md) · [Changelog](CHANGELOG.md) · [Contributing](#-contributing) · [PyPI Package](https://pypi.org/project/chatflow-agent/) · [Report Issue](https://github.com/GustavoBaranda/chatflow-agent/issues)
+🌐 **Language:** **English** | [Español](README.es.md) · [Scope and limits](#scope-and-limits) · [Architecture](docs/ARCHITECTURE.md) · [Troubleshooting](docs/TROUBLESHOOTING.md) · [Changelog](CHANGELOG.md) · [Contributing](#-contributing) · [PyPI Package](https://pypi.org/project/chatflow-agent/) · [Report Issue](https://github.com/GustavoBaranda/chatflow-agent/issues)
 
 > **Build autonomous multi-agent swarms for WhatsApp, Telegram, custom webhook applications, and CLI in Python with a lightweight, provider-agnostic core.**
 
@@ -34,19 +34,20 @@ pip install chatflow-agent
 ## Table of Contents
 
 1. [Key Features](#key-features)
-2. [Installation & Requirements](#installation--requirements)
-3. [Quickstart](#quickstart)
-4. [Our Contributors](#our-contributors)
-5. [Supported Providers & Configuration](#supported-providers--configuration)
-6. [Agents, Tools & Handoffs](#agents-tools--handoffs)
-7. [Sessions, Persistence & Concurrency](#sessions-persistence--concurrency)
-8. [Tool Idempotency & Side-Effect Handling](#tool-idempotency--side-effect-handling)
-9. [Available Channels](#available-channels)
-10. [Usage Examples](#usage-examples)
-11. [Technical Documentation](#technical-documentation)
-12. [Contributing](#-contributing)
-13. [Support the Project](#-support-the-project)
-14. [License](#license)
+2. [Scope and limits](#scope-and-limits)
+3. [Installation & Requirements](#installation--requirements)
+4. [Quickstart](#quickstart)
+5. [Our Contributors](#our-contributors)
+6. [Supported Providers & Configuration](#supported-providers--configuration)
+7. [Agents, Tools & Handoffs](#agents-tools--handoffs)
+8. [Sessions, Persistence & Concurrency](#sessions-persistence--concurrency)
+9. [Tool Idempotency & Side-Effect Handling](#tool-idempotency--side-effect-handling)
+10. [Available Channels](#available-channels)
+11. [Usage Examples](#usage-examples)
+12. [Technical Documentation](#technical-documentation)
+13. [Contributing](#-contributing)
+14. [Support the Project](#-support-the-project)
+15. [License](#license)
 
 ---
 
@@ -57,6 +58,20 @@ pip install chatflow-agent
 * **Multi-Provider Freedom:** Run agents on **Google Gemini**, **OpenAI**, **Anthropic Claude**, **xAI Grok**, **DeepSeek**, **Groq**, or local models via **Ollama** (**Google Gemma**, Llama, Mistral, Qwen, Phi) and **vLLM**—even mixing different providers within the same multi-agent swarm.
 * **Autonomous Peer Handoffs:** Agents delegate conversations to specialist peers dynamically based on user intent, persisting the active specialist and session metadata across turns and server restarts.
 * **Production-Hardened Resilience:** Per-session `asyncio.Lock` serialization, non-blocking worker-thread offloading for file-backed SQLite stores, automatic history/agent/metadata rollback on mid-turn failures or timeouts, and an anti-500 webhook shield for Meta Cloud API.
+
+---
+
+## Scope and limits
+
+`chatflow-agent` 0.4.1 runs one complete turn inside one process. The list below is that contract. It is not a schedule of later features. Mechanisms are in [Scope and limits](docs/ARCHITECTURE.md#scope-and-limits). What you see when a limit is hit is in [Troubleshooting](docs/TROUBLESHOOTING.md).
+
+* **Complete turns.** `Runner.run_async()` finishes a turn and returns one `AgentResponse`, or restores the checkpoint and raises. `BaseEngine.generate_turn_async()` returns one `EngineTurnResult` (`text`, `tool_calls`, `raw_response`) after the provider response is complete. There is no token-streaming method.
+* **Concurrency.** Turns of one session take an `asyncio.Lock` for one store instance and one running event loop. Other sessions can proceed. `SessionStore` raises `CrossLoopTurnError` when that session is already in use on another loop. `SQLiteSessionStore` does not raise that error, and turns from different loops can interleave. Separate processes and store instances are not coordinated.
+* **SQLite.** A `Runner` turn on `SQLiteSessionStore` keeps history, the active agent, and metadata in memory and writes them once, at the end, in `commit_turn()`. A crash before that commit leaves the previous committed turn. Writes made outside a turn still commit immediately. A file-backed store persists with that file. `SQLiteSessionStore(":memory:")` is lost when the store is closed or the process exits. `busy_timeout` is 10 seconds per operation. This is not a distributed lock.
+* **Synchronous tools.** A `def` tool runs on a worker thread. A turn timeout or cancellation does not stop it after it has started. That session stays fenced until the callable returns or raises. Other sessions continue.
+* **WhatsApp admission.** With an attached `Runner`, the channel records the `wamid`, queues the background turn, and returns HTTP 200. If the process stops after that record and before the turn finishes, the id stays stored and a later delivery of the same `wamid` is skipped. That is at-most-once, not exactly-once. A provider failure during the background turn does not change that HTTP 200; the user receives `fallback_message`. A store that does not implement deduplication, and a deduplication write that stays locked past `busy_timeout`, are different: those requests return HTTP 500 and do not record the id.
+* **Custom stores.** `BaseSessionStore.supports_message_dedup` is `False`. The inherited `is_message_processed()` and `record_processed_message()` raise `MessageDedupNotSupportedError` and do not store the id. A store that records ids overrides both methods and sets `supports_message_dedup = True`. Setting the flag without those overrides still raises. `SessionStore` and `SQLiteSessionStore` already record ids. A store that never calls the methods can leave the flag `False`.
+* **Speech and audio.** There is no speech-to-text, text-to-speech, or audio API. A WhatsApp message whose type is not text, including a voice note, is not transcribed. When outbound credentials are set, the channel sends `unsupported_media_message`.
 
 ---
 
@@ -641,6 +656,7 @@ Validation also applies when application code calls a decorated `Tool` directly,
 | `AgentHandoffError` | `ChatFlowError` | Raised when a handoff targets an unknown or unauthorized agent (not declared in `current_agent.handoffs`). |
 | `ReentrantTurnError` | `ChatFlowError`, `RuntimeError` | Raised when a turn attempts to start another turn for the same session inline. |
 | `SessionDeletedError` | `ChatFlowError` | Raised when a running SQLite turn's session is deleted concurrently. |
+| `MessageDedupNotSupportedError` | `ChatFlowError` | Raised when `is_message_processed()` or `record_processed_message()` is called on a store that does not record message ids. |
 | `DependencyError` | `ChatFlowError` | Raised when an optional provider or channel package is not installed. |
 | `JsonCodecError` | `ChatFlowError` | Raised when session metadata or other JSON encoding cannot be completed without unsafe coercion. |
 
@@ -956,7 +972,7 @@ Ready-to-run reference scripts are available in the [`examples/`](examples/) dir
 
 ## Technical Documentation
 
-* **[Architecture Guide](docs/ARCHITECTURE.md):** Deep dive into the internal execution loop, message schemas, engine adapters, and session persistence.
+* **[Architecture Guide](docs/ARCHITECTURE.md):** Deep dive into the internal execution loop, message schemas, engine adapters, and session persistence. [Scope and limits](docs/ARCHITECTURE.md#scope-and-limits) states the current guarantees.
 * **[Migration Guide (0.3.4 → 0.4.0)](docs/MIGRATION_0.4.md):** Upgrade instructions, breaking changes, and new features in `0.4.0`.
 * **[Troubleshooting](docs/TROUBLESHOOTING.md):** Common errors and how to fix them (API keys, upgrades from `0.3.x`, optional extras, WhatsApp signatures, timeouts, SQLite locks).
 * **[Changelog](CHANGELOG.md):** Release history, new features, security advisories, and breaking changes.
