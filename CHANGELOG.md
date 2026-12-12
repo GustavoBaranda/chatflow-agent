@@ -20,6 +20,10 @@ Versioning / Versionado: [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 - **Exhausted tool iterations raise `MaxIterationsError`** ([#272](https://github.com/GustavoBaranda/chatflow-agent/issues/272)). The failed turn rolls back. Runner limits now reject booleans, non-integers, and out-of-range values. See the [0.5 migration guide](docs/MIGRATION_0.5.md).
 
+### Added
+
+- **`CLIChannel` turn timeout** ([#266](https://github.com/GustavoBaranda/chatflow-agent/issues/266)). `CLIChannel(..., *, turn_timeout=None)` forwards a keyword-only turn limit to `Runner.run()` for every turn it dispatches, from `run()` and from `send_message()`. On expiry the runner rolls the session back and `run()` prints the timeout to stderr and reads the next line. `None`, the default, keeps the unbounded turn and the same `dispatch()` call as before. A boolean, zero, negative, non-finite, or non-numeric value raises `ConfigurationError` when the channel is built. A synchronous tool that already started keeps running; `Runner.run()` waits for it before returning. `BaseChannel.dispatch()` gains the same keyword-only `turn_timeout` as `dispatch_async()`, forwarded only when it is set.
+
 ### Fixed
 
 - **Custom session stores no longer accept every message id** ([#261](https://github.com/GustavoBaranda/chatflow-agent/issues/261)). `BaseSessionStore.is_message_processed()` and `record_processed_message()` raise `MessageDedupNotSupportedError` and do not store the id. `supports_message_dedup` defaults to `False`. A store that records ids overrides both methods and sets `supports_message_dedup = True`; setting the flag alone still raises. `SessionStore`, `SQLiteSessionStore`, and subclasses that inherit those implementations are unchanged, including SQLite schema, TTL, and admission. A custom store that never calls the methods needs no change. A custom store that called the inherited methods and treated `True` as "new" must implement both methods before `WhatsAppChannel` will queue its messages; otherwise the webhook returns HTTP 500 and does not record the id.
@@ -327,6 +331,10 @@ If you are upgrading from v0.2.0:
 ### Cambios incompatibles
 
 - **Agotar las iteraciones de herramientas lanza `MaxIterationsError`** ([#272](https://github.com/GustavoBaranda/chatflow-agent/issues/272)). El turno fallido se revierte. Los límites del Runner rechazan booleanos, valores no enteros y valores fuera de rango. Consulta la [guía de migración a 0.5](docs/es/MIGRATION_0.5.md).
+
+### Agregado
+
+- **Timeout de turno en `CLIChannel`** ([#266](https://github.com/GustavoBaranda/chatflow-agent/issues/266)). `CLIChannel(..., *, turn_timeout=None)` reenvía un límite de turno, solo por palabra clave, a `Runner.run()` en cada turno que despacha, desde `run()` y desde `send_message()`. Al vencer, el runner revierte la sesión y `run()` muestra el timeout en stderr y lee la línea siguiente. `None`, el valor por defecto, mantiene el turno sin límite y la misma llamada a `dispatch()` que antes. Un valor booleano, cero, negativo, no finito o no numérico lanza `ConfigurationError` al construir el canal. Una tool síncrona que ya empezó sigue ejecutándose; `Runner.run()` la espera antes de volver. `BaseChannel.dispatch()` suma el mismo `turn_timeout` solo por palabra clave que `dispatch_async()`, y lo reenvía solo cuando tiene valor.
 
 ### Corregido
 
