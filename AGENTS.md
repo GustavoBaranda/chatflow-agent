@@ -237,6 +237,10 @@ CI runs these commands on Python 3.10, 3.11, 3.12, and 3.13 on Ubuntu and Window
 strict but configured for the `chatflow_agent` package; do not claim tests were type-checked by
 that command.
 
+A separate workflow, `.github/workflows/dependency-audit.yml`, runs `pip-audit` on the core
+wheel and the `all` extra. It does not replace Ruff, Mypy, or pytest. Record an advisory
+exception only in `.github/pip-audit-ignore.txt`, following the policy in `SECURITY.md`.
+
 Run the smallest relevant tests while iterating, then broaden validation in proportion to risk:
 
 - Runner, timeouts, cancellation, rollback, and sync tools: `tests/test_runner*.py`,
