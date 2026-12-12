@@ -16,6 +16,10 @@ Versioning / Versionado: [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Breaking changes
+
+- **Exhausted tool iterations raise `MaxIterationsError`** ([#272](https://github.com/GustavoBaranda/chatflow-agent/issues/272)). The failed turn rolls back. Runner limits now reject booleans, non-integers, and out-of-range values. See the [0.5 migration guide](docs/MIGRATION_0.5.md).
+
 ### Added
 
 - **`chatflow_agent.testing.ScriptedEngine`** ([#274](https://github.com/GustavoBaranda/chatflow-agent/issues/274)). A public `BaseEngine` test double that replays a fixed script of model turns: `reply()`, `call_tool()`, `call_tools()`, `handoff_to()`, `fail()`, or a callable. `attach(*agents)` sets it on each agent, so it wins over `provider`, `base_url`, and `Runner(engine=...)`. `calls` records each call's agent and a copy of its history, `remaining` counts unused steps, and a call after the last step raises `ScriptExhaustedError` (an `AssertionError`). Tool call ids are `call_1`, `call_2`, .... No new dependency. `EngineTurnResult` is now exported from `chatflow_agent`.
@@ -324,6 +328,10 @@ If you are upgrading from v0.2.0:
 ## Español
 
 ## [Unreleased]
+
+### Cambios incompatibles
+
+- **Agotar las iteraciones de herramientas lanza `MaxIterationsError`** ([#272](https://github.com/GustavoBaranda/chatflow-agent/issues/272)). El turno fallido se revierte. Los límites del Runner rechazan booleanos, valores no enteros y valores fuera de rango. Consulta la [guía de migración a 0.5](docs/es/MIGRATION_0.5.md).
 
 ### Agregado
 

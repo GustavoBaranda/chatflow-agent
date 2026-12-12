@@ -645,8 +645,8 @@ Validation also applies when application code calls a decorated `Tool` directly,
 
 | Parameter / Exception | Default / Base | Description |
 | :--- | :--- | :--- |
-| `max_tool_iterations` (`Runner`) | `10` | Maximum tool-execution loops allowed in a single turn. |
-| `max_handoffs_per_turn` (`Runner`) | `5` | Maximum agent-to-agent transfers allowed within a single turn; when exceeded, records an error `ToolResult` (`is_error=True`) and skips remaining tool calls in that batch. |
+| `max_tool_iterations` (`Runner`) | `10` | Integer >= 1. Exhaustion raises `MaxIterationsError` and rolls back the turn. See the [0.5 migration guide](docs/MIGRATION_0.5.md). |
+| `max_handoffs_per_turn` (`Runner`) | `5` | Integer >= 0. A value of 0 disables handoffs. Maximum agent-to-agent transfers allowed within a single turn; when exceeded, records an error `ToolResult` (`is_error=True`) and skips remaining tool calls in that batch. |
 | `turn_timeout` (`run_async`, `run`) | `None` | Optional per-turn execution limit in seconds, keyword-only on both. `run()` forwards it to `run_async()`. It starts after acquiring the session lock. |
 | `ChatFlowError` | `Exception` | Base class for all custom exceptions in `chatflow_agent`. |
 | `ConfigurationError` | `ChatFlowError`, `ValueError` | Raised early on invalid agent, engine, provider, or endpoint configuration (e.g., unsupported provider, contradictory Gemini base_url, missing api_key for custom endpoint). |

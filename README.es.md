@@ -646,8 +646,8 @@ La validación también se aplica cuando el código de la aplicación llama dire
 
 | Parámetro / Excepción | Valor por defecto / Base | Descripción |
 | :--- | :--- | :--- |
-| `max_tool_iterations` (`Runner`) | `10` | Cantidad máxima de ciclos de ejecución de herramientas permitidos en un turno. |
-| `max_handoffs_per_turn` (`Runner`) | `5` | Cantidad máxima de transferencias entre agentes permitidas en un mismo turno; al superarse, registra un `ToolResult` de error (`is_error=True`) y omite las llamadas a herramientas restantes de ese lote. |
+| `max_tool_iterations` (`Runner`) | `10` | Entero >= 1. Al agotarse, lanza `MaxIterationsError` y restaura el estado previo al turno. Consulta la [guía de migración a 0.5](docs/es/MIGRATION_0.5.md). |
+| `max_handoffs_per_turn` (`Runner`) | `5` | Entero >= 0. El valor 0 desactiva las transferencias. Cantidad máxima de transferencias entre agentes permitidas en un mismo turno; al superarse, registra un `ToolResult` de error (`is_error=True`) y omite las llamadas a herramientas restantes de ese lote. |
 | `turn_timeout` (`run_async`, `run`) | `None` | Límite de tiempo opcional por turno en segundos, solo por palabra clave en ambos. `run()` lo reenvía a `run_async()`. Comienza tras adquirir el lock de la sesión. |
 | `ChatFlowError` | `Exception` | Clase base de todas las excepciones públicas de `chatflow_agent`. |
 | `ConfigurationError` | `ChatFlowError`, `ValueError` | Lanzada tempranamente ante configuración inválida de agente, motor, proveedor o endpoint (p. ej., proveedor no soportado, base_url contradictorio en Gemini, api_key faltante en endpoint personalizado). |

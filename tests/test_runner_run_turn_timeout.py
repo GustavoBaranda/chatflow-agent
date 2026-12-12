@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import gc
 import inspect
 import sys
 import threading
@@ -230,6 +231,10 @@ def test_run_both_internal_paths_forward_timeout_and_clean_up_tasks_and_pool(
 ) -> None:
     stray_cancelled = threading.Event()
     reports: list[dict[str, Any]] = []
+    # asyncio keeps only weak references to tasks. Blocked on an Event that only it
+    # holds, an unreferenced stray task is garbage the cycle collector may free before
+    # the loop teardown, which would then never cancel it.
+    strays: list[asyncio.Task[None]] = []
 
     class StrayTaskEngine(BaseEngine):
         async def generate_turn_async(
@@ -245,7 +250,11 @@ def test_run_both_internal_paths_forward_timeout_and_clean_up_tasks_and_pool(
                     stray_cancelled.set()
                     raise RuntimeError("stray cleanup failure") from None
 
-            asyncio.create_task(stray())
+            strays.append(asyncio.create_task(stray()))
+            await asyncio.sleep(0)  # the stray task takes its first step
+            # A collection at this point used to free the stray task at random under the
+            # full suite; forcing one makes the outcome deterministic.
+            gc.collect()
             await asyncio.Event().wait()
             return EngineTurnResult(text="unused")
 
