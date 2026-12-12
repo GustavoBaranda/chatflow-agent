@@ -7,29 +7,9 @@ import uuid
 import pytest
 
 from chatflow_agent.core.agent import Agent
-from chatflow_agent.core.engine import EngineTurnResult, GeminiEngine
 from chatflow_agent.core.runner import Runner
-from chatflow_agent.types import Message, Role, ToolCall, ToolResult
-
-
-class MockEngine(GeminiEngine):
-    """Mock engine that simulates Gemini turn evaluations deterministically."""
-
-    def __init__(self, turns_sequence: list[EngineTurnResult]) -> None:
-        super().__init__()
-        self.turns = list(turns_sequence)
-        self.call_history: list[dict] = []
-
-    async def generate_turn_async(
-        self,
-        agent: Agent,
-        history: list[Message],
-    ) -> EngineTurnResult:
-        self.call_history.append({"agent": agent.name, "history": list(history)})
-        if not self.turns:
-            return EngineTurnResult(text="No more turns queued.")
-        return self.turns.pop(0)
-
+from chatflow_agent.testing import ScriptedEngine, call_tool, reply
+from chatflow_agent.types import Role, ToolResult
 
 SENSITIVE_DB_URL = (
     "postgresql://superadmin:P@ssw0rd99!_SecretKey@internal-db-cluster.corp.local:5432/finance_prod"
@@ -51,25 +31,18 @@ async def test_tool_error_sanitization_masks_sensitive_data_from_llm() -> None:
 
     # Turn 1: Model requests query_finance_db
     # Turn 2: Model receives tool result (which must be sanitized) and responds to user
-    mock_engine = MockEngine(
+    engine = ScriptedEngine(
         [
-            EngineTurnResult(
-                tool_calls=[
-                    ToolCall(
-                        id="call_sec_1",
-                        name="query_finance_db",
-                        args={"query": "SELECT * FROM balances;"},
-                    )
-                ]
-            ),
-            EngineTurnResult(text="I encountered an issue accessing the database."),
+            call_tool("query_finance_db", query="SELECT * FROM balances;"),
+            reply("I encountered an issue accessing the database."),
         ]
-    )
+    ).attach(agent)
 
-    runner = Runner(starting_agent=agent, engine=mock_engine)
+    runner = Runner(starting_agent=agent)
     response = await runner.run_async(session_id="sec_test_user_1", user_message="Check finances")
 
     assert response.content == "I encountered an issue accessing the database."
+    assert engine.remaining == 0
 
     # Inspect the history sent to the model in Turn 2
     session = runner.get_session("sec_test_user_1")
@@ -116,25 +89,18 @@ async def test_tool_error_logged_to_server_with_trace_id(
     def failing_api_call(endpoint: str) -> str:
         raise ConnectionError(f"Failed to connect to internal endpoint: {SENSITIVE_DB_URL}")
 
-    mock_engine = MockEngine(
+    engine = ScriptedEngine(
         [
-            EngineTurnResult(
-                tool_calls=[
-                    ToolCall(
-                        id="call_sec_2",
-                        name="failing_api_call",
-                        args={"endpoint": "/private/data"},
-                    )
-                ]
-            ),
-            EngineTurnResult(text="Service is currently unavailable."),
+            call_tool("failing_api_call", endpoint="/private/data"),
+            reply("Service is currently unavailable."),
         ]
-    )
+    ).attach(agent)
 
-    runner = Runner(starting_agent=agent, engine=mock_engine)
+    runner = Runner(starting_agent=agent)
 
     with caplog.at_level(logging.ERROR, logger="chatflow_agent.runner"):
         await runner.run_async(session_id="sec_test_user_2", user_message="Call private API")
+    assert engine.remaining == 0
 
     # Find the error log record from chatflow_agent.runner
     runner_error_records = [
