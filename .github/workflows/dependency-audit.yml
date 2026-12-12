@@ -1,0 +1,81 @@
+name: Dependency Audit
+
+# Scans the packages a user installs with chatflow-agent for known
+# vulnerabilities. Tool: pip-audit (PyPI vulnerability service, no API key).
+# Install sets: the core wheel, and the wheel with the `all` extra. Dev tools
+# are not scanned. Policy and exceptions: SECURITY.md, "Dependency auditing".
+# Exceptions: .github/pip-audit-ignore.txt
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    # Weekly, so a new advisory is reported without a code change.
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pip-audit:
+    name: pip-audit (${{ matrix.install-set }}, Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.13"]
+        install-set: [core, all]
+    env:
+      INSTALL_SET: ${{ matrix.install-set }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Build the wheel
+        run: |
+          python -m pip install --upgrade pip build
+          python -m build --wheel
+
+      - name: Install the wheel (${{ matrix.install-set }}) in a clean venv
+        run: |
+          python -m venv "$RUNNER_TEMP/scan"
+          WHEEL="$(ls dist/*.whl)"
+          if [ "$INSTALL_SET" = "all" ]; then
+            TARGET="${WHEEL}[all]"
+          else
+            TARGET="$WHEEL"
+          fi
+          "$RUNNER_TEMP/scan/bin/python" -m pip install "$TARGET"
+          # chatflow-agent itself is excluded: a vulnerability in this project
+          # is reported privately (SECURITY.md), not found by this job.
+          "$RUNNER_TEMP/scan/bin/python" -m pip freeze --exclude chatflow-agent > "$RUNNER_TEMP/installed.txt"
+          echo "Packages scanned:"
+          cat "$RUNNER_TEMP/installed.txt"
+
+      - name: Install pip-audit in its own venv
+        # A separate venv keeps pip-audit's own dependencies out of the scan.
+        run: |
+          python -m venv "$RUNNER_TEMP/tool"
+          "$RUNNER_TEMP/tool/bin/python" -m pip install "pip-audit>=2.10,<3"
+
+      - name: Run pip-audit
+        run: |
+          IGNORE_ARGS=()
+          while read -r vuln_id _; do
+            IGNORE_ARGS+=(--ignore-vuln "$vuln_id")
+          done < <(grep -Ev '^[[:space:]]*(#|$)' .github/pip-audit-ignore.txt)
+          echo "Ignored vulnerabilities: $(( ${#IGNORE_ARGS[@]} / 2 ))"
+          "$RUNNER_TEMP/tool/bin/pip-audit" \
+            --requirement "$RUNNER_TEMP/installed.txt" \
+            --no-deps --disable-pip \
+            --progress-spinner off --desc on --aliases on \
+            "${IGNORE_ARGS[@]}"

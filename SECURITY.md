@@ -17,6 +17,19 @@ Security patches and bug fixes are provided exclusively for the latest released 
 
 ---
 
+### Dependency Auditing
+
+The [Dependency Audit](.github/workflows/dependency-audit.yml) workflow runs `pip-audit` on every pull request to `main`, on every push to `main`, and once a week.
+
+* **What it scans:** the packages installed with the built wheel, in two sets: the core install (`pip install chatflow-agent`) and the `all` extra. Each set is resolved on Python 3.10 and 3.13 on Linux, with the latest versions the declared ranges allow.
+* **What it does not scan:** development tools (`dev` extra), the minimum versions in `pyproject.toml` (for example `pydantic==2.6.0`), and your own environment. Audit the environment you deploy, with your own lock file.
+* **Policy:** any known vulnerability in a scanned package fails the job. The job is separate from the tests, so an advisory does not hide a test failure. Upgrading or pinning a dependency to clear an advisory is done in its own pull request.
+* **Exceptions:** a false positive, or an advisory that cannot be fixed yet, is added to [`.github/pip-audit-ignore.txt`](.github/pip-audit-ignore.txt) with its ID, the reason, the date, and a tracking issue. The line is removed when that issue is closed. The job is never disabled to clear an advisory.
+
+This job covers third-party dependencies. A vulnerability in `chatflow-agent` itself is still reported privately, as described in [Reporting a Vulnerability](#reporting-a-vulnerability).
+
+---
+
 ### Operational Security: HTTP Dependency Logging
 
 `chatflow-agent` redacts configured API keys, tokens, and URL credentials from its own error messages, `ProviderError` exceptions, and channel logs, and does not mutate global Python logging configuration on behalf of your application.
@@ -101,6 +114,19 @@ Los parches de seguridad y correcciones de errores se proporcionan exclusivament
 |:-------:|:-----------:|:------|
 | `0.4.1` (Última) | :white_check_mark: | Versión estable actual soportada bajo modalidad best-effort. |
 | `< 0.4.1` | :x: | Sin soporte (incluidas `0.4.0`, `0.3.x` y versiones preliminares de `0.4.0`). Actualiza a la última versión disponible (`0.4.1`). |
+
+---
+
+### Auditoría de Dependencias
+
+El workflow [Dependency Audit](.github/workflows/dependency-audit.yml) ejecuta `pip-audit` en cada pull request a `main`, en cada push a `main` y una vez por semana.
+
+* **Qué analiza:** los paquetes que se instalan con el wheel construido, en dos conjuntos: la instalación base (`pip install chatflow-agent`) y el extra `all`. Cada conjunto se resuelve en Python 3.10 y 3.13 sobre Linux, con las versiones más recientes que permiten los rangos declarados.
+* **Qué no analiza:** las herramientas de desarrollo (extra `dev`), las versiones mínimas de `pyproject.toml` (por ejemplo `pydantic==2.6.0`) ni tu propio entorno. Audita el entorno que despliegas, con tu propio archivo de versiones fijadas.
+* **Política:** cualquier vulnerabilidad conocida en un paquete analizado hace fallar el job. El job está separado de los tests, así que un advisory no oculta un fallo de tests. Actualizar o fijar una dependencia para resolver un advisory se hace en su propio pull request.
+* **Excepciones:** un falso positivo, o un advisory que todavía no se puede resolver, se agrega a [`.github/pip-audit-ignore.txt`](.github/pip-audit-ignore.txt) con su ID, el motivo, la fecha y un issue de seguimiento. La línea se elimina cuando ese issue se cierra. El job nunca se desactiva para resolver un advisory.
+
+Este job cubre dependencias de terceros. Una vulnerabilidad en `chatflow-agent` mismo se sigue reportando de forma privada, como se describe en [Cómo Reportar una Vulnerabilidad](#cómo-reportar-una-vulnerabilidad).
 
 ---
 

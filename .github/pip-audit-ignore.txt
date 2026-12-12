@@ -1,0 +1,15 @@
+# pip-audit exceptions for .github/workflows/dependency-audit.yml
+#
+# Policy: SECURITY.md, "Dependency auditing". Any known vulnerability in the
+# scanned packages fails the job unless it is listed here.
+#
+# One vulnerability per line. The workflow reads only the first field, the ID
+# that pip-audit prints (PYSEC-..., GHSA-..., or CVE-...; an alias works too).
+# The rest of the line is required by policy:
+#
+#   <ID>  # <reason> | <added YYYY-MM-DD> | <tracking issue>
+#
+# Example (commented out, not active):
+#   GHSA-xxxx-xxxx-xxxx  # false positive: affects only an API chatflow-agent does not call | 2026-12-11 | #123
+#
+# Remove the line when the tracking issue is closed.
