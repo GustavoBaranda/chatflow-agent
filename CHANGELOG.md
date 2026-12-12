@@ -16,6 +16,10 @@ Versioning / Versionado: [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Breaking changes
+
+- **Exhausted tool iterations raise `MaxIterationsError`** ([#272](https://github.com/GustavoBaranda/chatflow-agent/issues/272)). The failed turn rolls back. Runner limits now reject booleans, non-integers, and out-of-range values. See the [0.5 migration guide](docs/MIGRATION_0.5.md).
+
 ### Added
 
 - **`CLIChannel` turn timeout** ([#266](https://github.com/GustavoBaranda/chatflow-agent/issues/266)). `CLIChannel(..., *, turn_timeout=None)` forwards a keyword-only turn limit to `Runner.run()` for every turn it dispatches, from `run()` and from `send_message()`. On expiry the runner rolls the session back and `run()` prints the timeout to stderr and reads the next line. `None`, the default, keeps the unbounded turn and the same `dispatch()` call as before. A boolean, zero, negative, non-finite, or non-numeric value raises `ConfigurationError` when the channel is built. A synchronous tool that already started keeps running; `Runner.run()` waits for it before returning. `BaseChannel.dispatch()` gains the same keyword-only `turn_timeout` as `dispatch_async()`, forwarded only when it is set.
@@ -323,6 +327,10 @@ If you are upgrading from v0.2.0:
 ## Español
 
 ## [Unreleased]
+
+### Cambios incompatibles
+
+- **Agotar las iteraciones de herramientas lanza `MaxIterationsError`** ([#272](https://github.com/GustavoBaranda/chatflow-agent/issues/272)). El turno fallido se revierte. Los límites del Runner rechazan booleanos, valores no enteros y valores fuera de rango. Consulta la [guía de migración a 0.5](docs/es/MIGRATION_0.5.md).
 
 ### Agregado
 

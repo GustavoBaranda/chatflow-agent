@@ -8,6 +8,7 @@ from chatflow_agent.core.engine import EngineTurnResult, GeminiEngine
 from chatflow_agent.core.engines import BaseEngine
 from chatflow_agent.core.memory import SessionStore
 from chatflow_agent.core.runner import Runner
+from chatflow_agent.exceptions import MaxIterationsError
 from chatflow_agent.types import Handoff, Message, Role, ToolCall
 
 
@@ -368,6 +369,20 @@ async def test_runner_handoff_limit_preserves_tool_result_parity(
         max_tool_iterations=max_tool_iterations,
     )
 
+    if max_tool_iterations == 1:
+        with pytest.raises(MaxIterationsError) as caught:
+            await runner.run_async(session_id="limit_parity", user_message="Help with billing.")
+        assert caught.value.tool_calls_executed == [call.name for call in calls[:-2]]
+        assert caught.value.agent_name == ("Billing" if max_handoffs else "Triage")
+        assert executed == ["before"] + (["accepted"] if max_handoffs else []) + ["rejected"]
+        session = runner.get_session("limit_parity")
+        assert session is not None
+        assert session.history == []
+        assert session.active_agent is triage_agent
+        assert session.metadata == {}
+        assert engine.calls == 1
+        return
+
     response = await runner.run_async(session_id="limit_parity", user_message="Help with billing.")
 
     session = runner.get_session("limit_parity")
@@ -390,10 +405,7 @@ async def test_runner_handoff_limit_preserves_tool_result_parity(
         assert response.handoff.context_updates == {"transfer": "accepted"}
     else:
         assert response.handoff is None
-    if max_tool_iterations == 1:
-        assert response.content.startswith("Execution iteration limit reached")
-    else:
-        assert response.content == "The transfer limit was reached."
+    assert response.content == "The transfer limit was reached."
     assert engine.calls == max_tool_iterations
 
 
