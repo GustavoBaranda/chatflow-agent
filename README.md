@@ -43,11 +43,12 @@ pip install chatflow-agent
 8. [Sessions, Persistence & Concurrency](#sessions-persistence--concurrency)
 9. [Tool Idempotency & Side-Effect Handling](#tool-idempotency--side-effect-handling)
 10. [Available Channels](#available-channels)
-11. [Usage Examples](#usage-examples)
-12. [Technical Documentation](#technical-documentation)
-13. [Contributing](#-contributing)
-14. [Support the Project](#-support-the-project)
-15. [License](#license)
+11. [Testing your agents](#testing-your-agents)
+12. [Usage Examples](#usage-examples)
+13. [Technical Documentation](#technical-documentation)
+14. [Contributing](#-contributing)
+15. [Support the Project](#-support-the-project)
+16. [License](#license)
 
 ---
 
@@ -952,6 +953,49 @@ if __name__ == "__main__":
     # Supports /reset to clear session memory, and 'exit' / 'quit' / 'salir' or Ctrl+C to quit
     channel.run()
 ```
+
+---
+
+## Testing your agents
+
+[`chatflow_agent.testing.ScriptedEngine`](src/chatflow_agent/testing.py) replays a fixed script of model turns ([#274](https://github.com/GustavoBaranda/chatflow-agent/issues/274)). Your tests run the real `Runner`, tools, handoffs, and session stores without calling a provider or needing an API key. It needs nothing beyond the core install and does not import a test framework.
+
+```python
+import pytest
+
+from chatflow_agent import Agent, Runner
+from chatflow_agent.testing import ScriptedEngine, call_tool, handoff_to, reply
+
+
+@pytest.mark.asyncio
+async def test_refund_goes_to_billing() -> None:
+    billing = Agent(name="Billing", instructions="Handle refunds.")
+    triage = Agent(name="Triage", instructions="Route users.", handoffs=[billing])
+
+    @billing.tool
+    def issue_refund(order_id: str) -> str:
+        return f"Refund issued for {order_id}."
+
+    engine = ScriptedEngine([
+        handoff_to("Billing"),
+        call_tool("issue_refund", order_id="A-17"),
+        reply("Your refund is on its way."),
+    ]).attach(triage, billing)
+
+    runner = Runner(starting_agent=triage)
+    response = await runner.run_async("user-1", "I want a refund for order A-17.")
+
+    assert response.active_agent_name == "Billing"
+    assert response.tool_calls_executed == ["transfer_to_billing", "issue_refund"]
+    assert response.content == "Your refund is on its way."
+    assert engine.remaining == 0
+```
+
+* **Steps:** `reply(text)` answers; `call_tool(name, **args)` calls one tool; `call_tools(call_tool(...), handoff_to(...))` requests several calls in one model turn; `handoff_to(agent_name, reason=None)` calls the current agent's handoff tool, with its name resolved when the step runs; `fail(exc)` raises `exc` from the engine, for example `ProviderError`; a callable `(agent, history) -> EngineTurnResult` runs your own logic.
+* **Attach it to the agents.** `engine.attach(*agents)` sets the engine on each agent. An engine attached to an agent wins over its `provider` and `base_url` and over `Runner(engine=...)`, so no request reaches a provider. Passing the engine only to `Runner(engine=...)` is not enough when an agent sets `provider` or `base_url`.
+* **Assertions:** `engine.calls` records each call's agent name and a copy of the history it received. `engine.remaining` counts unused steps. A call after the last step raises `ScriptExhaustedError`, an `AssertionError`, and the turn rolls back.
+* **Real tools.** Scripted tool calls run your tools, including argument validation. Their side effects are real, so replace external services in the tool itself.
+* **Order.** Steps are consumed in call order across every agent and session that shares the engine. For concurrent turns of different sessions, use one engine per session.
 
 ---
 

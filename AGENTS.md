@@ -35,6 +35,7 @@ Make changes in the component that owns the behavior:
 | Session state | `src/chatflow_agent/core/memory.py` | `SessionContext`, `SessionStore`, SQLite contexts/stores, deduplication, transactions |
 | Domain models | `src/chatflow_agent/types.py` | Messages, roles, tool calls/results, handoffs, responses |
 | Exceptions | `src/chatflow_agent/exceptions.py` | Public error hierarchy |
+| Testing utilities | `src/chatflow_agent/testing.py` | Public `ScriptedEngine` test double and its step helpers |
 | Channels | `src/chatflow_agent/channels/` | Base channel, CLI, Telegram, WhatsApp/FastAPI webhook |
 | Tests | `tests/` | Unit, integration, concurrency, security, compatibility, and regression coverage |
 | Examples | `examples/` | Executable public-API examples; do not use them as proof of behavior without checking code |

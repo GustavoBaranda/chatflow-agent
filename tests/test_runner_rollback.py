@@ -5,49 +5,27 @@ from pathlib import Path
 import pytest
 
 from chatflow_agent.core.agent import Agent
-from chatflow_agent.core.engine import EngineTurnResult, GeminiEngine
 from chatflow_agent.core.memory import SessionStore, SQLiteSessionStore
 from chatflow_agent.core.runner import Runner
 from chatflow_agent.exceptions import AgentHandoffError, ProviderError
-from chatflow_agent.types import Handoff, Role, ToolCall
+from chatflow_agent.testing import ScriptedEngine, call_tool, call_tools, fail, reply
+from chatflow_agent.types import Handoff, Role
 
 
-class FailingEngine(GeminiEngine):
-    """Engine that succeeds on first call then fails with ProviderError."""
-
-    def __init__(self, succeed_times: int = 1) -> None:
-        super().__init__()
-        self.succeed_times = succeed_times
-        self.call_count = 0
-
-    async def generate_turn_async(self, agent, history):
-        self.call_count += 1
-        if self.call_count <= self.succeed_times:
-            return EngineTurnResult(text="Successful turn response")
-        raise ProviderError("Simulated LLM Provider 500 / 429 error")
-
-
-class ToolThenFailEngine(GeminiEngine):
-    """Engine that requests a tool on turn 1, then fails on turn 2."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.calls = 0
-
-    async def generate_turn_async(self, agent, history):
-        self.calls += 1
-        if self.calls == 1:
-            return EngineTurnResult(
-                text="",
-                tool_calls=[ToolCall(id="c1", name="dummy_tool", args={})],
-            )
-        raise ProviderError("Engine failed after tool execution!")
+def succeed_then_fail() -> ScriptedEngine:
+    """One successful reply, then a ProviderError."""
+    return ScriptedEngine(
+        [
+            reply("Successful turn response"),
+            fail(ProviderError("Simulated LLM Provider 500 / 429 error")),
+        ]
+    )
 
 
 @pytest.mark.asyncio
 async def test_runner_rolls_back_in_memory_history_on_failure() -> None:
     """If a turn raises an exception, the partial user message must be rolled back."""
-    engine = FailingEngine(succeed_times=1)
+    engine = succeed_then_fail()
     agent = Agent(name="Bot", instructions="Test")
     runner = Runner(starting_agent=agent, engine=engine)
 
@@ -72,7 +50,7 @@ async def test_runner_rolls_back_in_memory_history_on_failure() -> None:
 @pytest.mark.asyncio
 async def test_runner_restores_pruned_history_on_failure() -> None:
     """A failed turn must restore history that pruning removed from the snapshot."""
-    engine = FailingEngine(succeed_times=1)
+    engine = succeed_then_fail()
     agent = Agent(name="Bot", instructions="Test")
     store = SessionStore(default_max_turns=1)
     runner = Runner(starting_agent=agent, session_store=store, engine=engine)
@@ -98,7 +76,7 @@ async def test_runner_rolls_back_sqlite_history_on_failure(tmp_path: Path) -> No
     """SQLite session store must roll back messages from failed turn to disk."""
     db_file = tmp_path / "rollback_test.db"
     store = SQLiteSessionStore(db_path=db_file, default_max_turns=1)
-    engine = FailingEngine(succeed_times=1)
+    engine = succeed_then_fail()
     agent = Agent(name="Bot", instructions="Test")
     runner = Runner(starting_agent=agent, session_store=store, engine=engine)
 
@@ -122,7 +100,9 @@ async def test_runner_rolls_back_sqlite_history_on_failure(tmp_path: Path) -> No
 @pytest.mark.asyncio
 async def test_runner_rolls_back_partial_tool_sequence_on_failure() -> None:
     """Partial tool calls executed before turn failure must be rolled back to avoid orphaned tools."""
-    engine = ToolThenFailEngine()
+    engine = ScriptedEngine(
+        [call_tool("dummy_tool"), fail(ProviderError("Engine failed after tool execution!"))]
+    )
     agent = Agent(name="ToolBot", instructions="Test")
 
     @agent.tool
@@ -165,27 +145,15 @@ async def test_runner_rolls_back_active_agent_and_metadata_in_memory_on_failure(
             context_updates={"tier": "vip", "escalated": True},
         )
 
-    engine = ToolThenFailEngine()
-    engine.calls = 0
-
-    class HandoffThenFailEngine(GeminiEngine):
-        def __init__(self) -> None:
-            super().__init__()
-            self.calls = 0
-
-        async def generate_turn_async(self, agent, history):
-            self.calls += 1
-            if self.calls == 1:
-                return EngineTurnResult(
-                    text="",
-                    tool_calls=[ToolCall(id="h1", name="escalate_to_billing", args={})],
-                )
-            raise ProviderError("Recipient agent LLM turn failed")
-
     runner = Runner(
         starting_agent=triage_agent,
         session_store=store,
-        engine=HandoffThenFailEngine(),
+        engine=ScriptedEngine(
+            [
+                call_tool("escalate_to_billing"),
+                fail(ProviderError("Recipient agent LLM turn failed")),
+            ]
+        ),
     )
 
     with pytest.raises(ProviderError):
@@ -224,16 +192,6 @@ async def test_runner_rolls_back_active_agent_and_metadata_on_unregistered_hando
             context_updates={"routed_to": "Ghost"},
         )
 
-    class DualHandoffEngine(GeminiEngine):
-        async def generate_turn_async(self, agent, history):
-            return EngineTurnResult(
-                text="",
-                tool_calls=[
-                    ToolCall(id="h1", name="valid_handoff", args={}),
-                    ToolCall(id="h2", name="invalid_handoff", args={}),
-                ],
-            )
-
     store = SessionStore()
     session = store.get_or_create(
         "user_dual_handoff_rb",
@@ -243,7 +201,7 @@ async def test_runner_rolls_back_active_agent_and_metadata_on_unregistered_hando
     runner = Runner(
         starting_agent=triage_agent,
         session_store=store,
-        engine=DualHandoffEngine(),
+        engine=ScriptedEngine([call_tools(call_tool("valid_handoff"), call_tool("invalid_handoff"))]),
     )
 
     with pytest.raises(AgentHandoffError):
@@ -277,27 +235,17 @@ async def test_runner_rolls_back_sqlite_active_agent_and_metadata_on_failure(
             context_updates={"tier": "vip", "escalated": True},
         )
 
-    class SucceedThenHandoffFailEngine(GeminiEngine):
-        def __init__(self) -> None:
-            super().__init__()
-            self.calls = 0
-
-        async def generate_turn_async(self, agent, history):
-            self.calls += 1
-            if self.calls == 1:
-                return EngineTurnResult(text="Welcome to Triage.")
-            if self.calls == 2:
-                return EngineTurnResult(
-                    text="",
-                    tool_calls=[ToolCall(id="h1", name="escalate_to_billing", args={})],
-                )
-            raise ProviderError("Billing LLM call failed")
-
     store = SQLiteSessionStore(db_path=db_file)
     runner = Runner(
         starting_agent=triage_agent,
         session_store=store,
-        engine=SucceedThenHandoffFailEngine(),
+        engine=ScriptedEngine(
+            [
+                reply("Welcome to Triage."),
+                call_tool("escalate_to_billing"),
+                fail(ProviderError("Billing LLM call failed")),
+            ]
+        ),
     )
 
     # Turn 1: succeeds on Triage with initial metadata

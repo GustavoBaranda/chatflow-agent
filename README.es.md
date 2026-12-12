@@ -43,11 +43,12 @@ pip install chatflow-agent
 8. [Sesiones, persistencia y concurrencia](#sesiones-persistencia-y-concurrencia)
 9. [Idempotencia de tools y efectos secundarios](#idempotencia-de-tools-y-efectos-secundarios)
 10. [Canales disponibles](#canales-disponibles)
-11. [Ejemplos de uso](#ejemplos-de-uso)
-12. [Documentación técnica](#documentación-técnica)
-13. [Contribuciones](#-contribuciones)
-14. [Apoyo al proyecto](#-apoyo-al-proyecto)
-15. [Licencia](#licencia)
+11. [Probar tus agentes](#probar-tus-agentes)
+12. [Ejemplos de uso](#ejemplos-de-uso)
+13. [Documentación técnica](#documentación-técnica)
+14. [Contribuciones](#-contribuciones)
+15. [Apoyo al proyecto](#-apoyo-al-proyecto)
+16. [Licencia](#licencia)
 
 ---
 
@@ -954,6 +955,49 @@ if __name__ == "__main__":
     # Soporta /reset para limpiar la memoria de la sesión, y 'exit' / 'quit' / 'salir' o Ctrl+C para salir
     canal_cli.run()
 ```
+
+---
+
+## Probar tus agentes
+
+[`chatflow_agent.testing.ScriptedEngine`](src/chatflow_agent/testing.py) reproduce un guion fijo de turnos del modelo ([#274](https://github.com/GustavoBaranda/chatflow-agent/issues/274)). Tus tests ejecutan el `Runner`, las tools, los handoffs y los almacenes de sesión reales sin llamar a un proveedor ni necesitar una API key. No necesita nada más que la instalación base y no importa ningún framework de tests.
+
+```python
+import pytest
+
+from chatflow_agent import Agent, Runner
+from chatflow_agent.testing import ScriptedEngine, call_tool, handoff_to, reply
+
+
+@pytest.mark.asyncio
+async def test_refund_goes_to_billing() -> None:
+    billing = Agent(name="Billing", instructions="Gestiona reembolsos.")
+    triage = Agent(name="Triage", instructions="Deriva usuarios.", handoffs=[billing])
+
+    @billing.tool
+    def issue_refund(order_id: str) -> str:
+        return f"Reembolso emitido para {order_id}."
+
+    engine = ScriptedEngine([
+        handoff_to("Billing"),
+        call_tool("issue_refund", order_id="A-17"),
+        reply("Tu reembolso está en camino."),
+    ]).attach(triage, billing)
+
+    runner = Runner(starting_agent=triage)
+    response = await runner.run_async("user-1", "Quiero un reembolso del pedido A-17.")
+
+    assert response.active_agent_name == "Billing"
+    assert response.tool_calls_executed == ["transfer_to_billing", "issue_refund"]
+    assert response.content == "Tu reembolso está en camino."
+    assert engine.remaining == 0
+```
+
+* **Pasos:** `reply(text)` responde; `call_tool(name, **args)` llama a una tool; `call_tools(call_tool(...), handoff_to(...))` pide varias llamadas en un mismo turno del modelo; `handoff_to(agent_name, reason=None)` llama a la tool de handoff del agente actual, cuyo nombre se resuelve cuando se ejecuta el paso; `fail(exc)` lanza `exc` desde el motor, por ejemplo `ProviderError`; un callable `(agent, history) -> EngineTurnResult` ejecuta tu propia lógica.
+* **Asígnalo a los agentes.** `engine.attach(*agents)` asigna el motor a cada agente. Un motor asignado a un agente tiene prioridad sobre su `provider` y su `base_url`, y sobre `Runner(engine=...)`, así que ninguna solicitud llega a un proveedor. Pasar el motor solo a `Runner(engine=...)` no alcanza cuando un agente define `provider` o `base_url`.
+* **Aserciones:** `engine.calls` registra el nombre del agente de cada llamada y una copia del historial que recibió. `engine.remaining` cuenta los pasos sin usar. Una llamada después del último paso lanza `ScriptExhaustedError`, que es un `AssertionError`, y el turno se revierte.
+* **Tools reales.** Las llamadas del guion ejecutan tus tools, incluida la validación de argumentos. Sus efectos secundarios son reales, así que reemplaza los servicios externos dentro de la propia tool.
+* **Orden.** Los pasos se consumen en orden de llamada entre todos los agentes y sesiones que comparten el motor. Para turnos concurrentes de sesiones distintas, usa un motor por sesión.
 
 ---
 

@@ -5,7 +5,13 @@ from chatflow_agent.channels.cli import CLIChannel
 from chatflow_agent.channels.telegram import TelegramChannel
 from chatflow_agent.channels.whatsapp import WhatsAppChannel
 from chatflow_agent.core.agent import Agent
-from chatflow_agent.core.engines import AnthropicEngine, BaseEngine, GeminiEngine, OpenAIEngine
+from chatflow_agent.core.engines import (
+    AnthropicEngine,
+    BaseEngine,
+    EngineTurnResult,
+    GeminiEngine,
+    OpenAIEngine,
+)
 from chatflow_agent.core.memory import (
     BaseSessionStore,
     SessionContext,
@@ -53,6 +59,7 @@ __all__ = [
     "CLIChannel",
     "AnthropicEngine",
     "BaseEngine",
+    "EngineTurnResult",
     "GeminiEngine",
     "OpenAIEngine",
     "Handoff",

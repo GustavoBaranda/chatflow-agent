@@ -6,10 +6,10 @@ import pytest
 
 from chatflow_agent.core.agent import Agent
 from chatflow_agent.core.engine import EngineTurnResult
-from chatflow_agent.core.engines import BaseEngine
 from chatflow_agent.core.memory import SQLiteSessionStore
 from chatflow_agent.core.runner import Runner
-from chatflow_agent.types import ToolCall
+from chatflow_agent.testing import ScriptedEngine, handoff_to
+from chatflow_agent.types import Message
 from tests.test_runner import MockEngine
 
 
@@ -23,21 +23,16 @@ def reboot() -> str:
     return "rebooted"
 
 
-class NameRouter(BaseEngine):
-    """Deterministic engine that follows a name-to-handoff map, then reports tools."""
+def describe(agent: Agent, history: list[Message]) -> EngineTurnResult:
+    """Final reply naming the agent that answered, so tests can tell which instance ran."""
+    return EngineTurnResult(
+        text=f"{agent.get_instructions()} with tools {[tool.name for tool in agent.tools]}"
+    )
 
-    def __init__(self, steps: dict[str, str]) -> None:
-        self._steps = steps
 
-    async def generate_turn_async(self, agent: Agent, history: list) -> EngineTurnResult:
-        step = self._steps.get(agent.name)
-        if step and not any(
-            message.tool_calls and message.tool_calls[0].name == step for message in history
-        ):
-            return EngineTurnResult(tool_calls=[ToolCall(id=step, name=step, args={})])
-        return EngineTurnResult(
-            text=f"{agent.get_instructions()} with tools {[tool.name for tool in agent.tools]}"
-        )
+def desk_to_support() -> ScriptedEngine:
+    """Root hands off to Desk, Desk to Support, and Support describes itself."""
+    return ScriptedEngine([handoff_to("Desk"), handoff_to("Support"), describe])
 
 
 def test_runner_rejects_duplicate_names_at_construction() -> None:
@@ -82,9 +77,7 @@ def test_issue_123_reproducer_raises_at_construction() -> None:
     with pytest.raises(ValueError, match="Duplicate agent name 'Support'"):
         Runner(
             starting_agent=root,
-            engine=NameRouter(
-                {"Root": "transfer_to_tech_desk", "Tech desk": "transfer_to_support"}
-            ),
+            engine=ScriptedEngine([handoff_to("Tech desk"), handoff_to("Support"), describe]),
         )
 
 
@@ -94,7 +87,7 @@ async def test_late_add_handoff_replacement_updates_registry() -> None:
     new_support = Agent(name="Support", instructions="NEW support", tools=[reboot])
     desk = Agent(name="Desk", instructions="desk", handoffs=[old_support])
     root = Agent(name="Root", instructions="root", handoffs=[desk])
-    engine = NameRouter({"Root": "transfer_to_desk", "Desk": "transfer_to_support"})
+    engine = desk_to_support()
     runner = Runner(starting_agent=root, engine=engine)
     assert runner._agents_registry["Support"] is old_support
 
@@ -103,6 +96,8 @@ async def test_late_add_handoff_replacement_updates_registry() -> None:
     assert runner._agents_registry["Support"] is new_support
     assert reply.content == "NEW support with tools ['reboot']"
     assert reply.active_agent_name == "Support"
+    assert [call.agent_name for call in engine.calls] == ["Root", "Desk", "Support"]
+    assert engine.remaining == 0
 
 
 @pytest.mark.asyncio
@@ -128,7 +123,13 @@ async def test_sqlite_session_resolves_replaced_active_agent(tmp_path: Path) -> 
     root = Agent(name="Root", instructions="root", handoffs=[desk])
     db_path = tmp_path / "dup.db"
     store = SQLiteSessionStore(str(db_path))
-    engine = NameRouter({"Root": "transfer_to_desk", "Desk": "transfer_to_support"})
+    # Session s1: Root -> Desk -> Support; session s2: the same path after the late
+    # replacement; then s1 again, already on Support, answers directly.
+    engine = ScriptedEngine(
+        [handoff_to("Desk"), handoff_to("Support"), describe]
+        + [handoff_to("Desk"), handoff_to("Support"), describe]
+        + [describe]
+    )
     runner = Runner(starting_agent=root, session_store=store, engine=engine)
 
     first = await runner.run_async("s1", "go")
@@ -148,6 +149,7 @@ async def test_sqlite_session_resolves_replaced_active_agent(tmp_path: Path) -> 
     assert second.content == "NEW support with tools ['reboot']"
     reloaded = store.get_or_create("s1", default_agent=root)
     assert reloaded.active_agent is new_support
+    assert engine.remaining == 0
 
 
 def test_register_agent_tree_is_atomic_on_deep_duplicate() -> None:
