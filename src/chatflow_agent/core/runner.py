@@ -34,6 +34,7 @@ from chatflow_agent.core.memory import (
 from chatflow_agent.exceptions import (
     AgentHandoffError,
     ConfigurationError,
+    MaxIterationsError,
     ReentrantTurnError,
     ToolArgumentValidationError,
 )
@@ -320,6 +321,18 @@ class Runner:
             raise ConfigurationError(
                 f"Runner 'engine' must be an instance of BaseEngine or None, got {type(engine).__name__}."
             )
+        if (
+            not isinstance(max_tool_iterations, int)
+            or isinstance(max_tool_iterations, bool)
+            or max_tool_iterations < 1
+        ):
+            raise ConfigurationError("max_tool_iterations must be an integer >= 1 (excluding bool).")
+        if (
+            not isinstance(max_handoffs_per_turn, int)
+            or isinstance(max_handoffs_per_turn, bool)
+            or max_handoffs_per_turn < 0
+        ):
+            raise ConfigurationError("max_handoffs_per_turn must be an integer >= 0 (excluding bool).")
         self.starting_agent = starting_agent
         self.session_store: BaseSessionStore | SessionStore = session_store or SessionStore()
         self.engine = engine or GeminiEngine(api_key=api_key)
@@ -933,22 +946,10 @@ class Runner:
                         handoff=last_handoff,
                     )
 
-            # Fallback if max tool iterations exceeded
-            fallback_text = (
-                f"Execution iteration limit reached by agent '{session.active_agent.name}'."
-            )
-            await _run_blocking(
-                store,
-                functools.partial(
-                    session.add_message, Message(role=Role.MODEL, content=fallback_text)
-                ),
-            )
-            await self._commit_turn(session)
-            return AgentResponse(
-                content=fallback_text,
-                active_agent_name=session.active_agent.name,
+            raise MaxIterationsError(
+                agent_name=session.active_agent.name,
+                max_tool_iterations=self.max_tool_iterations,
                 tool_calls_executed=tool_calls_executed,
-                handoff=last_handoff,
             )
 
         except asyncio.CancelledError:

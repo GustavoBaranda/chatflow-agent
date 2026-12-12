@@ -16,6 +16,10 @@ Versioning / Versionado: [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Breaking changes
+
+- **Exhausted tool iterations raise `MaxIterationsError`** ([#272](https://github.com/GustavoBaranda/chatflow-agent/issues/272)). The failed turn rolls back. Runner limits now reject booleans, non-integers, and out-of-range values. See the [0.5 migration guide](docs/MIGRATION_0.5.md).
+
 ### Fixed
 
 - **Custom session stores no longer accept every message id** ([#261](https://github.com/GustavoBaranda/chatflow-agent/issues/261)). `BaseSessionStore.is_message_processed()` and `record_processed_message()` raise `MessageDedupNotSupportedError` and do not store the id. `supports_message_dedup` defaults to `False`. A store that records ids overrides both methods and sets `supports_message_dedup = True`; setting the flag alone still raises. `SessionStore`, `SQLiteSessionStore`, and subclasses that inherit those implementations are unchanged, including SQLite schema, TTL, and admission. A custom store that never calls the methods needs no change. A custom store that called the inherited methods and treated `True` as "new" must implement both methods before `WhatsAppChannel` will queue its messages; otherwise the webhook returns HTTP 500 and does not record the id.
@@ -319,6 +323,10 @@ If you are upgrading from v0.2.0:
 ## Español
 
 ## [Unreleased]
+
+### Cambios incompatibles
+
+- **Agotar las iteraciones de herramientas lanza `MaxIterationsError`** ([#272](https://github.com/GustavoBaranda/chatflow-agent/issues/272)). El turno fallido se revierte. Los límites del Runner rechazan booleanos, valores no enteros y valores fuera de rango. Consulta la [guía de migración a 0.5](docs/es/MIGRATION_0.5.md).
 
 ### Corregido
 

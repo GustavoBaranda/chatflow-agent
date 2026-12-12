@@ -12,6 +12,20 @@ class ConfigurationError(ChatFlowError, ValueError):
     """
 
 
+class MaxIterationsError(ChatFlowError):
+    """Raised when a turn reaches its tool iteration limit without a final reply."""
+
+    def __init__(
+        self, agent_name: str, max_tool_iterations: int, tool_calls_executed: list[str]
+    ) -> None:
+        super().__init__(
+            f"Tool iteration limit ({max_tool_iterations}) reached by agent '{agent_name}'."
+        )
+        self.agent_name = agent_name
+        self.max_tool_iterations = max_tool_iterations
+        self.tool_calls_executed = list(tool_calls_executed)
+
+
 class DependencyError(ChatFlowError):
     """Raised when an optional channel or feature requires an uninstalled package."""
 
