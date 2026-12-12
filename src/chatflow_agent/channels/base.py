@@ -95,10 +95,18 @@ class BaseChannel(ABC):
         session_id: str,
         message: str,
         metadata: dict[str, Any] | None = None,
+        *,
+        turn_timeout: float | None = None,
     ) -> AgentResponse:
-        """Forward an incoming message to the attached runner synchronously."""
+        """Forward an incoming message to the attached runner synchronously.
+
+        ``turn_timeout`` is keyword-only and is passed to ``Runner.run()``. ``None``
+        (the default) sets no limit and leaves the ``Runner.run()`` call unchanged.
+        """
         runner = self._ensure_runner_attached()
-        return runner.run(session_id, message, metadata=metadata)
+        if turn_timeout is None:
+            return runner.run(session_id, message, metadata=metadata)
+        return runner.run(session_id, message, metadata=metadata, turn_timeout=turn_timeout)
 
     @abstractmethod
     def run(self, **kwargs: Any) -> None:

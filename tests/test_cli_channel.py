@@ -1,7 +1,9 @@
 """Tests for BaseChannel and CLIChannel."""
 
+import asyncio
 import contextlib
 import json
+import math
 import sqlite3
 from collections.abc import Iterator
 from pathlib import Path
@@ -16,6 +18,7 @@ from chatflow_agent.core.agent import Agent
 from chatflow_agent.core.engine import EngineTurnResult, GeminiEngine
 from chatflow_agent.core.memory import BaseSessionStore, SessionStore, SQLiteSessionStore
 from chatflow_agent.core.runner import Runner
+from chatflow_agent.exceptions import ConfigurationError
 
 
 class DummyChannel(BaseChannel):
@@ -433,3 +436,128 @@ def test_cli_run_reports_dispatch_error_and_continues(
     assert "Error during processing: Test dispatch failure" in captured.err
     assert dispatched_messages == ["first message", "second message"]
     assert "[CLI Assistant]: Second message processed." in captured.out
+
+
+# --- turn_timeout (#266) ---------------------------------------------------------
+
+
+class _RecordingDispatch:
+    """Stands in for ``cli.dispatch`` and records the keyword arguments of each call."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, dict]] = []
+
+    def __call__(self, session_id: str, message: str, **kwargs):
+        self.calls.append((message, kwargs))
+        return SimpleNamespace(handoff=None, active_agent_name="CLI Assistant", content="ok")
+
+
+class _BlockingEngine(GeminiEngine):
+    """Replies to every message except ``slow``, which waits on an event that never fires."""
+
+    async def generate_turn_async(self, agent, history):
+        if history[-1].content == "slow":
+            await asyncio.Event().wait()
+        return EngineTurnResult(text=f"reply:{history[-1].content}")
+
+
+def _attached_cli(**kwargs) -> CLIChannel:
+    agent = Agent(name="CLI Assistant", instructions="Assist user via CLI.")
+    cli = CLIChannel(**kwargs)
+    cli.attach(Runner(starting_agent=agent, engine=MockEngine("unused")))
+    return cli
+
+
+def test_cli_turn_timeout_defaults_to_none_and_is_not_forwarded(monkeypatch) -> None:
+    """Without turn_timeout, run() and send_message() call dispatch() exactly as before."""
+    cli = _attached_cli()
+    assert cli.turn_timeout is None
+    recorder = _RecordingDispatch()
+    monkeypatch.setattr(cli, "dispatch", recorder)
+
+    cli.send_message("direct")
+    _drive_cli_loop(cli, ["looped", "exit"], monkeypatch)
+
+    assert recorder.calls == [("direct", {}), ("looped", {})]
+
+
+@pytest.mark.parametrize("value", [5, 2.5])
+def test_cli_turn_timeout_is_forwarded_from_run_and_send_message(monkeypatch, value) -> None:
+    cli = _attached_cli(turn_timeout=value)
+    assert cli.turn_timeout == float(value)
+    recorder = _RecordingDispatch()
+    monkeypatch.setattr(cli, "dispatch", recorder)
+
+    cli.send_message("direct")
+    _drive_cli_loop(cli, ["looped", "exit"], monkeypatch)
+
+    expected = {"turn_timeout": float(value)}
+    assert recorder.calls == [("direct", expected), ("looped", expected)]
+
+
+def test_base_channel_dispatch_forwards_turn_timeout_only_when_set() -> None:
+    calls: list[dict] = []
+
+    def fake_run(session_id, message, **kwargs):
+        calls.append(kwargs)
+        return "response"
+
+    channel = DummyChannel()
+    channel.attach(SimpleNamespace(run=fake_run))
+
+    assert channel.dispatch("s", "a") == "response"
+    assert channel.dispatch("s", "b", metadata={"k": 1}, turn_timeout=3.0) == "response"
+
+    assert calls == [{"metadata": None}, {"metadata": {"k": 1}, "turn_timeout": 3.0}]
+
+
+def test_cli_turn_timeout_prints_error_rolls_back_and_continues(monkeypatch, capsys) -> None:
+    """A real timeout: the runner restores the session, the loop prints it and goes on."""
+    agent = Agent(name="CLI Assistant", instructions="Assist user via CLI.")
+    runner = Runner(starting_agent=agent, engine=_BlockingEngine())
+    cli = CLIChannel(session_id="cli-timeout", turn_timeout=0.05)
+    cli.attach(runner)
+
+    _drive_cli_loop(cli, ["hello", "slow", "after", "exit"], monkeypatch)
+
+    captured = capsys.readouterr()
+    assert (
+        "Turn timed out after 0.05s (turn_timeout); the conversation was rolled back."
+        in captured.err
+    )
+    assert "[CLI Assistant]: reply:hello" in captured.out
+    assert "[CLI Assistant]: reply:after" in captured.out
+    session = runner.get_session("cli-timeout")
+    assert session is not None
+    assert [m.content for m in session.history] == ["hello", "reply:hello", "after", "reply:after"]
+
+
+def test_cli_timeout_error_without_configured_limit_uses_generic_message(
+    monkeypatch, capsys
+) -> None:
+    """A TimeoutError from elsewhere is not reported as a turn_timeout expiry."""
+    cli = _attached_cli()
+
+    def raising_dispatch(session_id: str, message: str):
+        raise asyncio.TimeoutError()
+
+    monkeypatch.setattr(cli, "dispatch", raising_dispatch)
+    _drive_cli_loop(cli, ["hi", "exit"], monkeypatch)
+
+    captured = capsys.readouterr()
+    assert "Error during processing:" in captured.err
+    assert "turn_timeout" not in captured.err
+
+
+@pytest.mark.parametrize("value", [True, False, 0, -1, 0.0, math.inf, -math.inf, math.nan, "5", [5]])
+def test_cli_turn_timeout_rejects_invalid_values_before_any_turn(value) -> None:
+    with pytest.raises(ConfigurationError, match="CLIChannel 'turn_timeout'") as excinfo:
+        CLIChannel(turn_timeout=value)
+    assert isinstance(excinfo.value, ValueError)
+
+
+def test_cli_turn_timeout_is_keyword_only() -> None:
+    cli = CLIChannel("positional-session", "> ")
+    assert (cli.session_id, cli.prompt_prefix, cli.turn_timeout) == ("positional-session", "> ", None)
+    with pytest.raises(TypeError):
+        CLIChannel("s", "> ", 5)  # type: ignore[misc]
