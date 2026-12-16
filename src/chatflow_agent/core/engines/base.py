@@ -2,12 +2,67 @@
 
 import hashlib
 from abc import ABC, abstractmethod
+from collections.abc import Mapping
+from dataclasses import dataclass
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
 from chatflow_agent.types import Message, Role, ToolCall
 
 if TYPE_CHECKING:
     from chatflow_agent.core.agent import Agent
+
+
+def _freeze_value(value: Any) -> Any:
+    """Return a recursively immutable defensive copy of a JSON-like value."""
+    if isinstance(value, Mapping):
+        return MappingProxyType({k: _freeze_value(v) for k, v in value.items()})
+    if isinstance(value, list):
+        return tuple(_freeze_value(item) for item in value)
+    if isinstance(value, tuple):
+        return tuple(_freeze_value(item) for item in value)
+    if isinstance(value, set):
+        return frozenset(_freeze_value(item) for item in value)
+    if isinstance(value, bytearray):
+        return bytes(value)
+    return value
+
+
+def _freeze_usage_mapping(mapping: Mapping[str, Any]) -> Mapping[str, Any]:
+    """Return a recursively immutable defensive copy of a provider usage mapping."""
+    return MappingProxyType({k: _freeze_value(v) for k, v in mapping.items()})
+
+
+def _optional_non_negative_int(mapping: Mapping[str, Any], key: str) -> int | None:
+    """Return ``mapping[key]`` if it is a non-negative non-bool int, otherwise ``None``."""
+    value = mapping.get(key)
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        return None
+    return value
+
+
+@dataclass(frozen=True, slots=True)
+class TurnUsage:
+    """Optional token usage metadata reported by an LLM provider for a single engine call.
+
+    Fields omitted by the provider or reported with invalid values remain ``None``;
+    no values (including ``total_tokens``) are synthesized or estimated. ``raw`` holds
+    a recursively immutable defensive copy of the provider's usage payload when present.
+    """
+
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    total_tokens: int | None = None
+    reasoning_tokens: int | None = None
+    raw: Mapping[str, Any] | None = None
+
+    def __post_init__(self) -> None:
+        if self.raw is not None:
+            if not isinstance(self.raw, Mapping):
+                raise TypeError(
+                    f"TurnUsage.raw must be a Mapping or None, got {type(self.raw).__name__}."
+                )
+            object.__setattr__(self, "raw", _freeze_usage_mapping(self.raw))
 
 
 def system_prompt(instructions: str | None, history: list[Message]) -> str | None:
@@ -39,10 +94,13 @@ class EngineTurnResult:
         text: str | None = None,
         tool_calls: list[ToolCall] | None = None,
         raw_response: Any | None = None,
+        *,
+        usage: TurnUsage | None = None,
     ) -> None:
         self.text = text
         self.tool_calls = tool_calls or []
         self.raw_response = raw_response
+        self.usage = usage
 
     @property
     def has_tool_calls(self) -> bool:

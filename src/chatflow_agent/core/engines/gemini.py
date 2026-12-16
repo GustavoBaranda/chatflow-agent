@@ -25,7 +25,13 @@ from chatflow_agent.core._redaction import (
     redact_secrets as _redact_secrets,
 )
 from chatflow_agent.core.engines._http_pool import _lent_pool
-from chatflow_agent.core.engines.base import BaseEngine, EngineTurnResult, system_prompt
+from chatflow_agent.core.engines.base import (
+    BaseEngine,
+    EngineTurnResult,
+    TurnUsage,
+    _optional_non_negative_int,
+    system_prompt,
+)
 from chatflow_agent.core.engines.openai_compatible import (
     _validate_max_retries,
     _validate_retry_delay,
@@ -527,7 +533,22 @@ class GeminiEngine(BaseEngine):
             text=extracted_text,
             tool_calls=extracted_calls,
             raw_response=data,
+            usage=_extract_usage(data),
         )
+
+
+def _extract_usage(data: dict[str, Any]) -> TurnUsage | None:
+    """Extract optional token usage metadata from a Gemini ``generateContent`` payload."""
+    raw_usage = data.get("usageMetadata")
+    if not isinstance(raw_usage, dict) or not raw_usage:
+        return None
+    return TurnUsage(
+        input_tokens=_optional_non_negative_int(raw_usage, "promptTokenCount"),
+        output_tokens=_optional_non_negative_int(raw_usage, "candidatesTokenCount"),
+        total_tokens=_optional_non_negative_int(raw_usage, "totalTokenCount"),
+        reasoning_tokens=_optional_non_negative_int(raw_usage, "thoughtsTokenCount"),
+        raw=raw_usage,
+    )
 
 
 def _malformed(detail: str) -> ProviderError:

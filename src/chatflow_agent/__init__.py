@@ -11,6 +11,7 @@ from chatflow_agent.core.engines import (
     EngineTurnResult,
     GeminiEngine,
     OpenAIEngine,
+    TurnUsage,
 )
 from chatflow_agent.core.memory import (
     BaseSessionStore,
@@ -62,6 +63,7 @@ __all__ = [
     "EngineTurnResult",
     "GeminiEngine",
     "OpenAIEngine",
+    "TurnUsage",
     "Handoff",
     "JsonCodecError",
     "Message",

@@ -28,6 +28,8 @@ from chatflow_agent.core.engines._http_pool import _ClientPool, _lent_pool
 from chatflow_agent.core.engines.base import (
     BaseEngine,
     EngineTurnResult,
+    TurnUsage,
+    _optional_non_negative_int,
     replacement_tool_call_id,
     system_prompt,
 )
@@ -399,4 +401,23 @@ class AnthropicEngine(BaseEngine):
             text="".join(text_chunks) if text_chunks else None,
             tool_calls=extracted_calls,
             raw_response=data,
+            usage=_extract_usage(data),
         )
+
+
+def _extract_usage(data: dict[str, Any]) -> TurnUsage | None:
+    """Extract optional token usage metadata from an Anthropic Messages API payload.
+
+    Anthropic reports ``input_tokens`` and ``output_tokens`` without a ``total_tokens``
+    field or a separate ``reasoning_tokens`` counter; those fields stay ``None``.
+    """
+    raw_usage = data.get("usage")
+    if not isinstance(raw_usage, dict) or not raw_usage:
+        return None
+    return TurnUsage(
+        input_tokens=_optional_non_negative_int(raw_usage, "input_tokens"),
+        output_tokens=_optional_non_negative_int(raw_usage, "output_tokens"),
+        total_tokens=None,
+        reasoning_tokens=None,
+        raw=raw_usage,
+    )
