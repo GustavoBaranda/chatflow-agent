@@ -35,7 +35,13 @@ from chatflow_agent.core._redaction import (
     validate_header_secret as _validate_header_secret,
 )
 from chatflow_agent.core.engines._http_pool import _ClientPool, _lent_pool
-from chatflow_agent.core.engines.base import BaseEngine, EngineTurnResult, replacement_tool_call_id
+from chatflow_agent.core.engines.base import (
+    BaseEngine,
+    EngineTurnResult,
+    TurnUsage,
+    _optional_non_negative_int,
+    replacement_tool_call_id,
+)
 from chatflow_agent.core.json_codec import encode_tool_content
 from chatflow_agent.exceptions import ConfigurationError, ProviderError
 from chatflow_agent.types import Message, Role, ToolCall
@@ -567,8 +573,9 @@ class OpenAIEngine(BaseEngine):
                 f"{self.provider.upper()} returned a malformed response: "
                 "'choices' is not a list"
             )
+        usage = _extract_usage(data)
         if not choices:
-            return EngineTurnResult(text="", raw_response=data)
+            return EngineTurnResult(text="", raw_response=data, usage=usage)
         first_choice = choices[0]
         if not isinstance(first_choice, dict):
             raise ProviderError(
@@ -651,4 +658,25 @@ class OpenAIEngine(BaseEngine):
             text=text_content,
             tool_calls=extracted_calls,
             raw_response=data,
+            usage=usage,
         )
+
+
+def _extract_usage(data: dict[str, Any]) -> TurnUsage | None:
+    """Extract optional token usage metadata from an OpenAI-compatible response payload."""
+    raw_usage = data.get("usage")
+    if not isinstance(raw_usage, dict) or not raw_usage:
+        return None
+    details = raw_usage.get("completion_tokens_details")
+    reasoning_tokens = (
+        _optional_non_negative_int(details, "reasoning_tokens")
+        if isinstance(details, dict)
+        else None
+    )
+    return TurnUsage(
+        input_tokens=_optional_non_negative_int(raw_usage, "prompt_tokens"),
+        output_tokens=_optional_non_negative_int(raw_usage, "completion_tokens"),
+        total_tokens=_optional_non_negative_int(raw_usage, "total_tokens"),
+        reasoning_tokens=reasoning_tokens,
+        raw=raw_usage,
+    )
