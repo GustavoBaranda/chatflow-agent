@@ -82,7 +82,7 @@ async def test_tool_error_sanitization_masks_sensitive_data_from_llm() -> None:
 async def test_tool_error_logged_to_server_with_trace_id(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """Verify that full technical details and trace_id are logged on the server."""
+    """Verify that sanitized error metadata and trace_id are logged without leaking secrets."""
     agent = Agent(name="LoggingAgent", instructions="Help with tasks.")
 
     @agent.tool
@@ -112,11 +112,18 @@ async def test_tool_error_logged_to_server_with_trace_id(
 
     log_record = runner_error_records[0]
 
-    # Verify that the server log contains the full technical error and sensitive string
-    assert SENSITIVE_DB_URL in log_record.message
+    # Verify that the server log does NOT expose raw credentials or unsanitized tracebacks
+    assert SENSITIVE_DB_URL not in log_record.message
+    assert "P@ssw0rd99!" not in log_record.message
+    assert log_record.exc_info is None
+
+    # Verify useful diagnostic metadata is preserved
     assert "failing_api_call" in log_record.message
     assert "LoggingAgent" in log_record.message
-    assert log_record.exc_info is not None
+    assert "ToolExecutionError" in log_record.message
+    assert "ConnectionError" in log_record.message
+    assert log_record.error_type == "ToolExecutionError"
+    assert log_record.original_error_type == "ConnectionError"
 
     # Verify that trace_id in log matches the one exposed in the tool result
     session = runner.get_session("sec_test_user_2")

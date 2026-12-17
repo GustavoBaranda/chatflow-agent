@@ -6,8 +6,10 @@ import copy
 import functools
 import logging
 import math
+import re
 import sys
 import threading
+import time
 import uuid
 from collections.abc import AsyncIterator, Coroutine
 from contextlib import asynccontextmanager
@@ -20,7 +22,7 @@ from chatflow_agent.core._sync_work import (
     _wait_for_sync_work,
 )
 from chatflow_agent.core.agent import Agent
-from chatflow_agent.core.engines import BaseEngine, GeminiEngine, resolve_engine
+from chatflow_agent.core.engines import BaseEngine, GeminiEngine, TurnUsage, resolve_engine
 from chatflow_agent.core.engines._http_pool import _ClientPool, _lent_pool
 from chatflow_agent.core.json_codec import to_jsonable
 from chatflow_agent.core.memory import (
@@ -37,6 +39,7 @@ from chatflow_agent.exceptions import (
     MaxIterationsError,
     ReentrantTurnError,
     ToolArgumentValidationError,
+    ToolExecutionError,
 )
 from chatflow_agent.types import (
     AgentResponse,
@@ -49,6 +52,61 @@ from chatflow_agent.types import (
 logger = logging.getLogger("chatflow_agent.runner")
 
 _T = TypeVar("_T")
+_PHONE_SESSION_ID_PATTERN = re.compile(r"\+?\d{7,15}")
+
+
+def _mask_session_id_for_log(session_id: str) -> str:
+    """Mask phone-number-like session IDs in logs using the same rule as WhatsAppChannel."""
+    if _PHONE_SESSION_ID_PATTERN.fullmatch(session_id):
+        return f"{session_id[:4]}***{session_id[-3:]}"
+    return session_id
+
+
+def _usage_log_fields(usage: TurnUsage | None) -> dict[str, int]:
+    """Return only the non-None token counters from ``usage`` without synthesizing values."""
+    if usage is None:
+        return {}
+    fields: dict[str, int] = {}
+    if usage.input_tokens is not None:
+        fields["input_tokens"] = usage.input_tokens
+    if usage.output_tokens is not None:
+        fields["output_tokens"] = usage.output_tokens
+    if usage.total_tokens is not None:
+        fields["total_tokens"] = usage.total_tokens
+    if usage.reasoning_tokens is not None:
+        fields["reasoning_tokens"] = usage.reasoning_tokens
+    return fields
+
+
+def _log_turn_event(
+    level: int,
+    event: str,
+    *,
+    turn_id: str,
+    session_id: str,
+    agent_name: str,
+    message: str,
+    args: tuple[Any, ...] = (),
+    extra_fields: dict[str, Any] | None = None,
+    exc_info: bool = False,
+) -> None:
+    """Emit a structured turn-level log record without failing on logging errors."""
+    if not logger.isEnabledFor(level):
+        return
+    try:
+        safe_session_id = _mask_session_id_for_log(session_id)
+        safe_args = tuple(safe_session_id if arg == session_id else arg for arg in args)
+        extra: dict[str, Any] = {
+            "event": event,
+            "turn_id": turn_id,
+            "session_id": safe_session_id,
+            "agent_name": agent_name,
+        }
+        if extra_fields:
+            extra.update(extra_fields)
+        logger.log(level, message, *safe_args, extra=extra, exc_info=exc_info or None)
+    except Exception:
+        return
 
 
 class _DispatchLimits(NamedTuple):
@@ -729,12 +787,133 @@ class Runner:
                     refresh = getattr(session, "refresh", None)
                     if callable(refresh):
                         await _run_blocking(store, refresh)
+                turn_id = str(uuid.uuid4())
+                started_at = time.monotonic()
+                _log_turn_event(
+                    logging.INFO,
+                    "turn.start",
+                    turn_id=turn_id,
+                    session_id=session.session_id,
+                    agent_name=session.active_agent.name,
+                    message="Turn started [turn_id: %s] - Session: %r, Agent: %r",
+                    args=(turn_id, session.session_id, session.active_agent.name),
+                )
                 with _track_sync_work(store, session_id):
-                    return await _within(
-                        turn_timeout,
-                        self._execute_turn(session, user_message, metadata),
-                        _TurnTimeout,
-                    )
+                    try:
+                        response = await _within(
+                            turn_timeout,
+                            self._execute_turn(session, user_message, metadata, turn_id=turn_id),
+                            _TurnTimeout,
+                        )
+                    except _TurnTimeout as err:
+                        if logger.isEnabledFor(logging.WARNING):
+                            duration_ms = round((time.monotonic() - started_at) * 1000.0, 2)
+                            err_type = type(err).__name__
+                            _log_turn_event(
+                                logging.WARNING,
+                                "turn.end",
+                                turn_id=turn_id,
+                                session_id=session.session_id,
+                                agent_name=session.active_agent.name,
+                                message=(
+                                    "Turn finished [turn_id: %s] - Session: %r, Agent: %r, "
+                                    "outcome=timeout, error_type=%s, duration_ms=%.2f"
+                                ),
+                                args=(
+                                    turn_id,
+                                    session.session_id,
+                                    session.active_agent.name,
+                                    err_type,
+                                    duration_ms,
+                                ),
+                                extra_fields={
+                                    "outcome": "timeout",
+                                    "error_type": err_type,
+                                    "duration_ms": duration_ms,
+                                },
+                            )
+                        raise
+                    except asyncio.CancelledError as err:
+                        if logger.isEnabledFor(logging.WARNING):
+                            duration_ms = round((time.monotonic() - started_at) * 1000.0, 2)
+                            err_type = type(err).__name__
+                            _log_turn_event(
+                                logging.WARNING,
+                                "turn.end",
+                                turn_id=turn_id,
+                                session_id=session.session_id,
+                                agent_name=session.active_agent.name,
+                                message=(
+                                    "Turn finished [turn_id: %s] - Session: %r, Agent: %r, "
+                                    "outcome=cancelled, error_type=%s, duration_ms=%.2f"
+                                ),
+                                args=(
+                                    turn_id,
+                                    session.session_id,
+                                    session.active_agent.name,
+                                    err_type,
+                                    duration_ms,
+                                ),
+                                extra_fields={
+                                    "outcome": "cancelled",
+                                    "error_type": err_type,
+                                    "duration_ms": duration_ms,
+                                },
+                            )
+                        raise
+                    except Exception as err:
+                        if logger.isEnabledFor(logging.ERROR):
+                            duration_ms = round((time.monotonic() - started_at) * 1000.0, 2)
+                            err_type = type(err).__name__
+                            _log_turn_event(
+                                logging.ERROR,
+                                "turn.end",
+                                turn_id=turn_id,
+                                session_id=session.session_id,
+                                agent_name=session.active_agent.name,
+                                message=(
+                                    "Turn finished [turn_id: %s] - Session: %r, Agent: %r, "
+                                    "outcome=error, error_type=%s, duration_ms=%.2f"
+                                ),
+                                args=(
+                                    turn_id,
+                                    session.session_id,
+                                    session.active_agent.name,
+                                    err_type,
+                                    duration_ms,
+                                ),
+                                extra_fields={
+                                    "outcome": "error",
+                                    "error_type": err_type,
+                                    "duration_ms": duration_ms,
+                                },
+                            )
+                        raise
+                    else:
+                        if logger.isEnabledFor(logging.INFO):
+                            duration_ms = round((time.monotonic() - started_at) * 1000.0, 2)
+                            _log_turn_event(
+                                logging.INFO,
+                                "turn.end",
+                                turn_id=turn_id,
+                                session_id=session.session_id,
+                                agent_name=response.active_agent_name,
+                                message=(
+                                    "Turn finished [turn_id: %s] - Session: %r, Agent: %r, "
+                                    "outcome=success, duration_ms=%.2f"
+                                ),
+                                args=(
+                                    turn_id,
+                                    session.session_id,
+                                    response.active_agent_name,
+                                    duration_ms,
+                                ),
+                                extra_fields={
+                                    "outcome": "success",
+                                    "duration_ms": duration_ms,
+                                },
+                            )
+                        return response
         finally:
             if entered and memory_store is not None:
                 memory_store._exit_session_loop(session_id, session)
@@ -750,12 +929,15 @@ class Runner:
         session: SessionContext,
         user_message: str,
         metadata: dict[str, Any] | None,
+        *,
+        turn_id: str | None = None,
     ) -> AgentResponse:
         """Run one turn on a session whose lock is held; on failure, restore its state.
 
         Every store call is awaited before the next step and before the rollback, so the
         rollback never overlaps a write still running in a worker thread.
         """
+        active_turn_id = turn_id or str(uuid.uuid4())
         store = self.session_store
         checkpoint_history = list(session.history)
         checkpoint_agent = session.active_agent
@@ -792,6 +974,33 @@ class Runner:
                 finally:
                     _lent_pool.reset(lent)
 
+                if logger.isEnabledFor(logging.DEBUG):
+                    llm_extra: dict[str, Any] = _usage_log_fields(turn_result.usage)
+                    provider = getattr(active_engine, "provider", None) or current_agent.provider
+                    if provider is not None:
+                        llm_extra["provider"] = provider
+                    if current_agent.model is not None:
+                        llm_extra["model"] = current_agent.model
+                    _log_turn_event(
+                        logging.DEBUG,
+                        "turn.llm_call",
+                        turn_id=active_turn_id,
+                        session_id=session.session_id,
+                        agent_name=current_agent.name,
+                        message=(
+                            "LLM call completed [turn_id: %s] - Session: %r, Agent: %r, "
+                            "engine=%s, tool_calls=%d"
+                        ),
+                        args=(
+                            active_turn_id,
+                            session.session_id,
+                            current_agent.name,
+                            type(active_engine).__name__,
+                            len(turn_result.tool_calls),
+                        ),
+                        extra_fields=llm_extra,
+                    )
+
                 # If the model requested tool calls
                 if turn_result.has_tool_calls:
                     # Record model's intent in history
@@ -826,14 +1035,34 @@ class Runner:
                             continue
 
                         # Execute tool safely
+                        _log_turn_event(
+                            logging.DEBUG,
+                            "turn.tool_call",
+                            turn_id=active_turn_id,
+                            session_id=session.session_id,
+                            agent_name=current_agent.name,
+                            message="Executing tool [turn_id: %s] - Session: %r, Agent: %r, Tool: %r",
+                            args=(active_turn_id, session.session_id, current_agent.name, call.name),
+                            extra_fields={"tool_name": call.name},
+                        )
                         try:
                             raw_output = await tool_instance.execute_async(**call.args)
                         except ToolArgumentValidationError as err:
-                            logger.warning(
-                                "Tool argument validation failed - Tool: '%s' on agent '%s': %s",
-                                call.name,
-                                current_agent.name,
-                                err.message,
+                            _log_turn_event(
+                                logging.WARNING,
+                                "turn.tool_validation_error",
+                                turn_id=active_turn_id,
+                                session_id=session.session_id,
+                                agent_name=current_agent.name,
+                                message=(
+                                    "Tool argument validation failed [turn_id: %s] - "
+                                    "Tool: '%s' on agent '%s': %s"
+                                ),
+                                args=(active_turn_id, call.name, current_agent.name, type(err).__name__),
+                                extra_fields={
+                                    "tool_name": call.name,
+                                    "error_type": type(err).__name__,
+                                },
                             )
                             tool_results.append(
                                 ToolResult(
@@ -845,10 +1074,49 @@ class Runner:
                             )
                             continue
                         except Exception as err:
-                            trace_id = str(uuid.uuid4())
-                            logger.error(
-                                f"Tool execution failed [trace_id: {trace_id}] - Tool: '{call.name}' on agent '{current_agent.name}': {err}",
-                                exc_info=True,
+                            trace_id = active_turn_id
+                            error_type = type(err).__name__
+                            tool_error_extra: dict[str, Any] = {
+                                "trace_id": trace_id,
+                                "tool_name": call.name,
+                                "error_type": error_type,
+                            }
+                            if isinstance(err, ToolExecutionError):
+                                original_error_type = type(err.original_error).__name__
+                                tool_error_extra["original_error_type"] = original_error_type
+                                err_message = (
+                                    "Tool execution failed [trace_id: %s] [turn_id: %s] - "
+                                    "Tool: '%s' on agent '%s' (error_type=%s, original_error_type=%s)"
+                                )
+                                err_args: tuple[Any, ...] = (
+                                    trace_id,
+                                    active_turn_id,
+                                    call.name,
+                                    current_agent.name,
+                                    error_type,
+                                    original_error_type,
+                                )
+                            else:
+                                err_message = (
+                                    "Tool execution failed [trace_id: %s] [turn_id: %s] - "
+                                    "Tool: '%s' on agent '%s' (error_type=%s)"
+                                )
+                                err_args = (
+                                    trace_id,
+                                    active_turn_id,
+                                    call.name,
+                                    current_agent.name,
+                                    error_type,
+                                )
+                            _log_turn_event(
+                                logging.ERROR,
+                                "turn.tool_error",
+                                turn_id=active_turn_id,
+                                session_id=session.session_id,
+                                agent_name=current_agent.name,
+                                message=err_message,
+                                args=err_args,
+                                extra_fields=tool_error_extra,
                             )
                             tool_results.append(
                                 ToolResult(
@@ -899,6 +1167,24 @@ class Runner:
                                 ),
                             )
                             last_handoff = raw_output
+                            _log_turn_event(
+                                logging.INFO,
+                                "turn.handoff",
+                                turn_id=active_turn_id,
+                                session_id=session.session_id,
+                                agent_name=current_agent.name,
+                                message=(
+                                    "Agent handoff [turn_id: %s] - Session: %r, "
+                                    "from=%r, to=%r"
+                                ),
+                                args=(
+                                    active_turn_id,
+                                    session.session_id,
+                                    current_agent.name,
+                                    target_agent.name,
+                                ),
+                                extra_fields={"target_agent_name": target_agent.name},
+                            )
                             tool_results.append(
                                 ToolResult(
                                     tool_call_id=call.id,
@@ -953,10 +1239,22 @@ class Runner:
             )
 
         except asyncio.CancelledError:
-            await self._roll_back(session, checkpoint_history, checkpoint_agent, checkpoint_metadata)
+            await self._roll_back(
+                session,
+                checkpoint_history,
+                checkpoint_agent,
+                checkpoint_metadata,
+                turn_id=active_turn_id,
+            )
             raise
         except Exception:
-            await self._roll_back(session, checkpoint_history, checkpoint_agent, checkpoint_metadata)
+            await self._roll_back(
+                session,
+                checkpoint_history,
+                checkpoint_agent,
+                checkpoint_metadata,
+                turn_id=active_turn_id,
+            )
             raise
 
     async def _roll_back(
@@ -965,6 +1263,8 @@ class Runner:
         history: list[Message],
         active_agent: Agent,
         metadata: dict[str, Any],
+        *,
+        turn_id: str | None = None,
     ) -> None:
         """Restore the session to the turn's checkpoint; log and raise if that fails.
 
@@ -980,13 +1280,29 @@ class Runner:
                 ),
                 must_run=True,
             )
-        except Exception:
-            logger.error(
-                "Rolling back the failed turn of session %r failed: its stored state may "
-                "still contain changes made by that turn.",
-                session.session_id,
-                exc_info=True,
-            )
+        except Exception as err:
+            error_type = type(err).__name__
+            if turn_id is not None:
+                _log_turn_event(
+                    logging.ERROR,
+                    "turn.rollback_error",
+                    turn_id=turn_id,
+                    session_id=session.session_id,
+                    agent_name=active_agent.name,
+                    message=(
+                        "Rolling back the failed turn of session %r failed [turn_id: %s] "
+                        "(error_type=%s): its stored state may still contain changes made by that turn."
+                    ),
+                    args=(session.session_id, turn_id, error_type),
+                    extra_fields={"error_type": error_type},
+                )
+            else:
+                logger.error(
+                    "Rolling back the failed turn of session %r failed "
+                    "(error_type=%s): its stored state may still contain changes made by that turn.",
+                    _mask_session_id_for_log(session.session_id),
+                    error_type,
+                )
             raise
 
     def spawn_turn(

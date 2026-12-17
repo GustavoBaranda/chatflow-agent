@@ -9,6 +9,7 @@ Common problems when installing and running `chatflow-agent`, with the exact mes
 - [WhatsApp webhook](#whatsapp-webhook)
 - [Timeouts](#timeouts)
 - [SQLite session stores](#sqlite-session-stores)
+- [Turn observability (`turn_id`)](#turn-observability-turn_id)
 - [HTTP dependency logs (`httpx` and `httpcore`)](#http-dependency-logs-httpx-and-httpcore)
 
 ---
@@ -181,6 +182,33 @@ Waiting in the queue does not consume `llm_timeout_seconds`, so a message can ta
 ### Worker threads or files stay open after shutdown
 
 **Fix:** close stores deterministically with `with SQLiteSessionStore(...) as store:` or `store.close()`.
+
+---
+
+## Turn observability (`turn_id`)
+
+### How to trace a single turn across logs
+
+Every active turn executed by `Runner` is assigned a unique UUIDv4 `turn_id` on the `chatflow_agent.runner` logger. The ID is created once the session lock is held (after any queue wait), and `duration_ms` measures only active turn execution, not queue wait.
+
+All turn-level log records include `[turn_id: <uuid>]` in the formatted message and structured attributes in `LogRecord` (`extra`):
+
+- `event`: `turn.start` (`INFO`), `turn.handoff` (`INFO`, with `target_agent_name`), `turn.end` (`INFO` on `success`, `WARNING` on `timeout` / `cancelled`, `ERROR` on `error`, with `outcome` and `duration_ms`), `turn.llm_call` (`DEBUG`, including optional `TurnUsage` fields `input_tokens`, `output_tokens`, `total_tokens`, `reasoning_tokens` only when reported by the provider), `turn.tool_call` (`DEBUG`, with `tool_name`), `turn.tool_validation_error` (`WARNING`), `turn.tool_error` (`ERROR`), and `turn.rollback_error` (`ERROR`).
+- `turn_id`, `session_id`, and `agent_name` on every event.
+- `error_type` (the exception class name) on failure, timeout, cancellation, and rollback-error records.
+
+To reconstruct a turn in your logs, enable `INFO` (or `DEBUG` for per-LLM-call token usage and tool execution events) on `chatflow_agent.runner` and filter by `turn_id`:
+
+```python
+import logging
+
+logging.getLogger("chatflow_agent.runner").setLevel(logging.INFO)
+```
+
+When a tool fails with an unhandled exception, the `[trace_id: <uuid>]` returned to the model in the tool error message reuses the exact same UUID as the turn's `turn_id`, so you can search logs for either `turn_id` or `trace_id`.
+
+> [!NOTE]
+> `turn_id` is not added to `AgentResponse` or persisted in session history. New turn-level logs never emit user messages, model replies, tool arguments, API keys, raw exception messages, or tracebacks. Automatic masking applies only to numeric phone-number-like `session_id` values (7–15 digits, with an optional leading `+`, such as WhatsApp sender IDs; for example `5491***432`). Other formats — such as formatted or prefixed phone numbers, email addresses, or arbitrary tokens — are not masked automatically.
 
 ---
 
