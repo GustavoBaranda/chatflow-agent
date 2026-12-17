@@ -194,7 +194,7 @@ async def test_timeout_and_cancellation_outcomes_share_turn_id_without_user_text
     runner = Runner(agent, session_store=SessionStore(), engine=_SlowEngine())
 
     with caplog.at_level(logging.INFO, logger="chatflow_agent.runner"):
-        with pytest.raises(TimeoutError):
+        with pytest.raises(asyncio.TimeoutError):
             await runner.run_async("sess-to", secret_msg, turn_timeout=0.05)
 
     start_to = _runner_records(caplog, "turn.start")[0]
