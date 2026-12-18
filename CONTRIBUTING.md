@@ -72,7 +72,7 @@ pip install -e ".[all,dev]"
 
 This installs:
 - Core dependencies: `pydantic`, `httpx`
-- Channel connectors (`telegram`, `whatsapp`, `webhook`): `fastapi`, `uvicorn`, `python-telegram-bot`
+- Channel connectors (`telegram`, `whatsapp`): `fastapi`, `uvicorn`, `python-telegram-bot`
 - Developer & QA tools (`dev`): `pytest`, `pytest-asyncio`, `ruff`, `mypy`
 
 #### 4. Verify Your Setup by Running Tests
@@ -282,7 +282,7 @@ pip install -e ".[all,dev]"
 
 Esto instala:
 - Dependencias del núcleo: `pydantic`, `httpx`
-- Conectores de canales (`telegram`, `whatsapp`, `webhook`): `fastapi`, `uvicorn`, `python-telegram-bot`
+- Conectores de canales (`telegram`, `whatsapp`): `fastapi`, `uvicorn`, `python-telegram-bot`
 - Herramientas de desarrollo y testing (`dev`): `pytest`, `pytest-asyncio`, `ruff`, `mypy`
 
 #### 4. Verificar la Instalación Ejecutando las Pruebas

@@ -54,12 +54,14 @@ whatsapp = [
     "fastapi>=0.110.0",
     "uvicorn>=0.29.0",
 ]
+# Deprecated in 0.5.0; scheduled for removal in 0.6.0.
+# Use [whatsapp] for WhatsAppChannel or install web server dependencies directly.
 webhook = [
     "fastapi>=0.110.0",
     "uvicorn>=0.29.0",
 ]
 all = [
-    "chatflow-agent[telegram,whatsapp,webhook]",
+    "chatflow-agent[telegram,whatsapp]",
 ]
 dev = [
     "pytest>=8.0.0",

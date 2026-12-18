@@ -26,3 +26,19 @@ Use an integer of at least 1 for `max_tool_iterations` and at least 0 for
 
 Telegram and WhatsApp handle the error with their configured
 `fallback_message`. The CLI prints the error and continues reading input.
+
+## Deprecated `webhook` extra
+
+The optional `webhook` extra is deprecated in `0.5.0` and scheduled for removal
+in `0.6.0`. Throughout `0.5.x`, `pip install "chatflow-agent[webhook]"` continues
+to install the same `fastapi` and `uvicorn` dependencies as before, and
+`chatflow-agent[all]` (now defined as `chatflow-agent[telegram,whatsapp]`)
+installs the exact same package set.
+
+This deprecation affects only the `webhook` packaging extra, not webhook
+functionality (`WhatsAppChannel` is unchanged). Update your installation command
+before upgrading to `0.6.0`:
+
+- For `WhatsAppChannel`: `pip install "chatflow-agent[whatsapp]"`
+- For a custom FastAPI service: `pip install chatflow-agent fastapi uvicorn`
+- For `examples/webhook_api_service.py`: `pip install chatflow-agent starlette uvicorn`
