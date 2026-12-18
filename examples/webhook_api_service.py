@@ -4,6 +4,9 @@ Provides a clean JSON API (Starlette + Uvicorn) compatible with any frontend
 (React, Next.js, Vue, mobile apps), backed by SQLiteSessionStore for
 cross-request session persistence and autonomous multi-agent handoffs.
 
+Dependencies:
+    pip install chatflow-agent starlette uvicorn
+
 Before putting anything like this on a network, it needs at minimum:
 - authentication on every endpoint (today anyone may POST /api/chat);
 - CORS narrowed from the current wildcard allowlist;

@@ -93,12 +93,12 @@ pip install "chatflow-agent[whatsapp]"
 # With Telegram Bot connector (python-telegram-bot)
 pip install "chatflow-agent[telegram]"
 
-# With custom FastAPI Webhook service dependencies (FastAPI + Uvicorn)
-pip install "chatflow-agent[webhook]"
-
-# Complete channel bundle (telegram, whatsapp, and webhook extras)
+# Complete channel bundle (telegram and whatsapp extras)
 pip install "chatflow-agent[all]"
 ```
+
+> [!NOTE]
+> The `webhook` extra is deprecated in `0.5.0` and scheduled for removal in `0.6.0` (it continues to install `fastapi` and `uvicorn` throughout `0.5.x` for backward compatibility). Use `pip install "chatflow-agent[whatsapp]"` for `WhatsAppChannel`, install `fastapi` and `uvicorn` directly for your own FastAPI service, or install `starlette` and `uvicorn` directly to run [`examples/webhook_api_service.py`](examples/webhook_api_service.py).
 
 ---
 
