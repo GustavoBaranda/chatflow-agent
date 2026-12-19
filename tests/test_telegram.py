@@ -423,6 +423,17 @@ async def test_telegram_multi_chat_session_isolation(
     assert "message from chat B" not in user_contents_a
 
 
+# Safety limits for the wait_for guards below. They only stop a stalled test; ordering is
+# asserted separately. File-backed SQLite runs several sequential disk operations through
+# the store's executor, which can exceed 2s on slow Windows runners (#278).
+_GUARD_TIMEOUT_SECONDS = 2.0
+_SQLITE_GUARD_TIMEOUT_SECONDS = 10.0
+
+
+def _guard_timeout(use_sqlite: bool) -> float:
+    return _SQLITE_GUARD_TIMEOUT_SECONDS if use_sqlite else _GUARD_TIMEOUT_SECONDS
+
+
 class GatedEngine(BaseEngine):
     """Deterministic engine controlled by per-message asyncio.Events."""
 
@@ -577,7 +588,7 @@ async def test_telegram_same_chat_turns_remain_serialized(
         update_2, context_2 = _build_text_update(777, "second")
 
         task_1 = asyncio.create_task(channel._handle_message(update_1, context_1))
-        await asyncio.wait_for(engine.entered_event("first").wait(), timeout=2.0)
+        await asyncio.wait_for(engine.entered_event("first").wait(), timeout=_guard_timeout(use_sqlite))
 
         task_2 = asyncio.create_task(channel._handle_message(update_2, context_2))
         await asyncio.sleep(0.05)
@@ -587,7 +598,7 @@ async def test_telegram_same_chat_turns_remain_serialized(
         assert not task_2.done()
 
         engine.gates["first"].set()
-        await asyncio.wait_for(asyncio.gather(task_1, task_2), timeout=2.0)
+        await asyncio.wait_for(asyncio.gather(task_1, task_2), timeout=_guard_timeout(use_sqlite))
 
         assert [call[0] for call in engine.call_order] == ["first", "second"]
         assert engine.call_order[1][1] == ["first", "reply:first", "second"]
@@ -621,7 +632,7 @@ async def test_telegram_reset_waits_for_in_flight_turn_in_same_session(
 
         update_msg, context_msg = _build_text_update(555, "in-flight")
         turn_task = asyncio.create_task(channel._handle_message(update_msg, context_msg))
-        await asyncio.wait_for(engine.entered_event("in-flight").wait(), timeout=2.0)
+        await asyncio.wait_for(engine.entered_event("in-flight").wait(), timeout=_guard_timeout(use_sqlite))
 
         update_reset, context_reset = _build_reset_update(555)
         reset_task = asyncio.create_task(channel._handle_reset(update_reset, context_reset))
@@ -633,13 +644,13 @@ async def test_telegram_reset_waits_for_in_flight_turn_in_same_session(
 
         # Meanwhile, another chat can still run and reset freely
         update_other, context_other = _build_text_update(999, "other-chat")
-        await asyncio.wait_for(channel._handle_message(update_other, context_other), timeout=2.0)
+        await asyncio.wait_for(channel._handle_message(update_other, context_other), timeout=_guard_timeout(use_sqlite))
         update_other.message.reply_text.assert_called_once_with("reply:other-chat")
 
         # Release the in-flight turn; turn completes first, then reset clears history
         engine.gates["in-flight"].set()
-        await asyncio.wait_for(turn_task, timeout=2.0)
-        await asyncio.wait_for(reset_task, timeout=2.0)
+        await asyncio.wait_for(turn_task, timeout=_guard_timeout(use_sqlite))
+        await asyncio.wait_for(reset_task, timeout=_guard_timeout(use_sqlite))
 
         update_msg.message.reply_text.assert_called_once_with("reply:in-flight")
         update_reset.message.reply_text.assert_called_once_with(
@@ -682,7 +693,7 @@ async def test_telegram_reset_cannot_corrupt_failed_turn_rollback(
         # Case A: /reset arrives while a turn is in flight and that turn subsequently fails
         update_msg, context_msg = _build_text_update(888, "boom")
         turn_task = asyncio.create_task(channel._handle_message(update_msg, context_msg))
-        await asyncio.wait_for(engine.entered_event("boom").wait(), timeout=2.0)
+        await asyncio.wait_for(engine.entered_event("boom").wait(), timeout=_guard_timeout(use_sqlite))
 
         update_reset, context_reset = _build_reset_update(888)
         reset_task = asyncio.create_task(channel._handle_reset(update_reset, context_reset))
@@ -700,8 +711,8 @@ async def test_telegram_reset_cannot_corrupt_failed_turn_rollback(
         assert [m.content for m in session_during.history] == expected_during
 
         engine.gates["boom"].set()
-        await asyncio.wait_for(turn_task, timeout=2.0)
-        await asyncio.wait_for(reset_task, timeout=2.0)
+        await asyncio.wait_for(turn_task, timeout=_guard_timeout(use_sqlite))
+        await asyncio.wait_for(reset_task, timeout=_guard_timeout(use_sqlite))
 
         update_msg.message.reply_text.assert_called_once_with(channel.fallback_message)
         update_reset.message.reply_text.assert_called_once_with(
