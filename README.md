@@ -364,6 +364,14 @@ print(f"[{response.active_agent_name}]: {response.content}")
         </a>
       </td>
     </tr>
+    <tr>
+      <td align="center" valign="top" width="16.66%">
+        <a href="https://github.com/curforever">
+          <img src="https://avatars.githubusercontent.com/u/77817413?v=4&s=100" width="64" height="64" alt="@curforever" /><br />
+          <sub><b>@curforever</b></sub>
+        </a>
+      </td>
+    </tr>
   </tbody>
 </table>
 <!-- ALL-CONTRIBUTORS-LIST:END -->
