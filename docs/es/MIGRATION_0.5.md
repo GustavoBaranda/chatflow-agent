@@ -44,3 +44,39 @@ instalación antes de migrar a `0.6.0`:
 - Para `WhatsAppChannel`: `pip install "chatflow-agent[whatsapp]"`
 - Para un servicio FastAPI propio: `pip install chatflow-agent fastapi uvicorn`
 - Para `examples/webhook_api_service.py`: `pip install chatflow-agent starlette uvicorn`
+
+## Números no finitos en los metadatos de sesión de SQLite
+
+En 0.4.x, `SQLiteSessionStore` guardaba `float("nan")`, `float("inf")` y
+`float("-inf")` en los metadatos de sesión como `NaN`, `Infinity` y `-Infinity`.
+Esos símbolos no son JSON válido (RFC 8259), por lo que los parsers estrictos que
+leían la columna `metadata_json` rechazaban la fila. En 0.5.0, escribir un número
+no finito en los metadatos de sesión de SQLite lanza `JsonCodecError`, tanto en
+el nivel superior como anidado en listas y diccionarios:
+
+- `store.get_or_create(..., metadata=...)` lanza el error antes de crear la sesión.
+- `session.update_metadata(...)` y `session.set_active_agent(agent, context_updates)`
+  llamados fuera de un turno lanzan el error y no modifican la memoria ni la base
+  de datos.
+- Durante un turno de `Runner`, el argumento `metadata` de `run_async()` / `run()`,
+  los `context_updates` de una transferencia y los cambios directos en
+  `session.metadata` se comprueban al confirmar el turno. El turno lanza
+  `JsonCodecError` y se revierten su historial, su agente activo y sus metadatos.
+
+Las filas escritas por versiones anteriores se siguen cargando. Un valor no
+finito guardado se conserva mientras ninguna escritura reemplace su clave de
+nivel superior; volver a escribir esa clave requiere un valor finito. El
+`SessionStore` en memoria no codifica los metadatos como JSON y no cambia.
+
+Guarda en su lugar un número finito, `None` o una cadena:
+
+```python
+import math
+
+score = compute_score()
+await runner.run_async(
+    session_id,
+    text,
+    metadata={"score": score if math.isfinite(score) else None},
+)
+```

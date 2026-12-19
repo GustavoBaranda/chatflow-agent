@@ -19,7 +19,7 @@ from types import TracebackType
 from typing import Any, ClassVar, NoReturn, TypeVar, cast
 
 from chatflow_agent.core.agent import Agent
-from chatflow_agent.core.json_codec import dumps_json
+from chatflow_agent.core.json_codec import check_finite_json, dumps_json
 from chatflow_agent.exceptions import (
     ConfigurationError,
     CrossLoopTurnError,
@@ -941,6 +941,7 @@ class SQLiteSessionContext(SessionContext):
             return
         updated_metadata = {**self.metadata, **updates}
         metadata_json = dumps_json(updated_metadata, what="Session metadata")
+        check_finite_json(updates, what="Session metadata")
         with self._db() as conn:
             updated = conn.execute(
                 """
@@ -974,6 +975,8 @@ class SQLiteSessionContext(SessionContext):
         if context_updates:
             updated_metadata.update(context_updates)
         metadata_json = dumps_json(updated_metadata, what="Session metadata")
+        if context_updates:
+            check_finite_json(context_updates, what="Session metadata")
         with self._db() as conn:
             updated = conn.execute(
                 """
@@ -1046,9 +1049,26 @@ class SQLiteSessionContext(SessionContext):
         finally:
             self._journal_active = False
 
+    def _check_finite_turn_metadata(self) -> None:
+        """Reject non-finite numbers in metadata keys this turn added or changed.
+
+        Keys whose value still encodes exactly as at the checkpoint are not checked, so
+        a ``NaN`` stored by an earlier release survives turns that do not rewrite it.
+        """
+        checkpoint = self._deferred_checkpoint_metadata
+        written = {
+            key: value
+            for key, value in self.metadata.items()
+            if key not in checkpoint
+            or dumps_json(value, what="Session metadata")
+            != dumps_json(checkpoint[key], what="Session metadata")
+        }
+        check_finite_json(written, what="Session metadata")
+
     def _commit_deferred_turn(self) -> None:
         """Commit agent, metadata, and this turn's message delta, session row first."""
         metadata_json = dumps_json(self.metadata, what="Session metadata")
+        self._check_finite_turn_metadata()
         agent_name = self.active_agent.name
         cleared = self._turn_cleared_history
         if cleared:
@@ -1384,6 +1404,7 @@ class SQLiteSessionStore(BaseSessionStore):
         """Retrieve existing session from SQLite or atomically insert and initialize a new one."""
         self._ensure_open()
         meta_json = dumps_json(metadata or {}, what="Session metadata")
+        check_finite_json(metadata or {}, what="Session metadata")
         with self._connection() as conn:
             cursor = conn.execute(
                 """

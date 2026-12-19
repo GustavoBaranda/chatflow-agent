@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 from datetime import datetime, timezone
 from pathlib import Path
@@ -14,11 +15,17 @@ from pydantic import BaseModel
 import chatflow_agent
 from chatflow_agent.core.agent import Agent
 from chatflow_agent.core.engines import AnthropicEngine, BaseEngine, EngineTurnResult, OpenAIEngine
-from chatflow_agent.core.json_codec import dumps_json, encode_tool_content, to_jsonable
+from chatflow_agent.core.json_codec import (
+    check_finite_json,
+    dumps_json,
+    encode_tool_content,
+    to_jsonable,
+)
 from chatflow_agent.core.memory import SessionStore, SQLiteSessionStore
 from chatflow_agent.core.runner import Runner
 from chatflow_agent.exceptions import JsonCodecError, ProviderError
-from chatflow_agent.types import Message, Role, ToolCall, ToolResult
+from chatflow_agent.testing import ScriptedEngine, call_tool, fail, reply
+from chatflow_agent.types import Handoff, Message, Role, ToolCall, ToolResult
 
 WHEN = datetime(2026, 1, 2, 3, 4, 5, tzinfo=timezone.utc)
 
@@ -338,3 +345,217 @@ def test_to_jsonable_wraps_non_string_mapping_keys():
 def test_json_codec_error_is_public():
     assert chatflow_agent.JsonCodecError is JsonCodecError
     assert "JsonCodecError" in chatflow_agent.__all__
+
+
+# --- #218: non-finite numbers in persisted session metadata -------------------------
+
+NON_FINITE = [float("nan"), float("inf"), float("-inf")]
+NON_FINITE_IDS = ["nan", "inf", "-inf"]
+SHAPES = ["top", "list", "dict", "deep"]
+SQLITE_BACKENDS = ["sqlite_file", "sqlite_memory"]
+
+
+def _shaped(value: float, shape: str) -> object:
+    """Place ``value`` at the top level of a metadata value or nested inside it."""
+    if shape == "top":
+        return value
+    if shape == "list":
+        return [1, value]
+    if shape == "dict":
+        return {"inner": value}
+    return {"rows": [{"score": value}]}
+
+
+def _sqlite_store(backend: str, tmp_path: Path) -> SQLiteSessionStore:
+    return SQLiteSessionStore(tmp_path / "meta.db" if backend == "sqlite_file" else ":memory:")
+
+
+@pytest.mark.parametrize("shape", SHAPES)
+@pytest.mark.parametrize("value", NON_FINITE, ids=NON_FINITE_IDS)
+def test_check_finite_json_rejects_non_finite_numbers(value: float, shape: str):
+    with pytest.raises(JsonCodecError) as exc_info:
+        check_finite_json({"score": _shaped(value, shape)}, what="Session metadata")
+    assert exc_info.value.what == "Session metadata"
+    assert "finite numbers" in str(exc_info.value)
+
+
+def test_check_finite_json_accepts_finite_and_structured_values():
+    check_finite_json(
+        {
+            "a": 1.5,
+            "b": [0, -2.0, 1e308],
+            "c": {"d": None, "e": True},
+            "at": WHEN,
+            "p": _Probe(label="x"),
+        }
+    )
+
+
+def test_dumps_json_still_encodes_non_finite_numbers_for_stored_rows():
+    # Rows written by 0.4.x can contain NaN/Infinity; re-encoding them must not fail.
+    assert dumps_json({"a": float("nan"), "b": [float("inf"), float("-inf")]}) == (
+        '{"a": NaN, "b": [Infinity, -Infinity]}'
+    )
+
+
+@pytest.mark.parametrize("shape", SHAPES)
+@pytest.mark.parametrize("value", NON_FINITE, ids=NON_FINITE_IDS)
+@pytest.mark.parametrize("backend", SQLITE_BACKENDS)
+def test_sqlite_get_or_create_rejects_non_finite_metadata(
+    backend: str, value: float, shape: str, tmp_path: Path
+):
+    agent = Agent(name="A", instructions="x")
+    with _sqlite_store(backend, tmp_path) as store:
+        with pytest.raises(JsonCodecError):
+            store.get_or_create("s", agent, metadata={"score": _shaped(value, shape)})
+        assert store.get("s") is None
+        assert store.list_sessions() == []
+
+
+@pytest.mark.parametrize("shape", SHAPES)
+@pytest.mark.parametrize("value", NON_FINITE, ids=NON_FINITE_IDS)
+@pytest.mark.parametrize("backend", SQLITE_BACKENDS)
+def test_sqlite_update_metadata_rejects_non_finite_without_changing_state(
+    backend: str, value: float, shape: str, tmp_path: Path
+):
+    agent = Agent(name="A", instructions="x")
+    with _sqlite_store(backend, tmp_path) as store:
+        session = store.get_or_create("s", agent, metadata={"tier": "standard"})
+        with pytest.raises(JsonCodecError):
+            session.update_metadata({"tier": "vip", "score": _shaped(value, shape)})
+        assert session.metadata == {"tier": "standard"}
+        reloaded = store.get("s")
+        assert reloaded is not None
+        assert reloaded.metadata == {"tier": "standard"}
+
+
+@pytest.mark.parametrize("shape", SHAPES)
+@pytest.mark.parametrize("value", NON_FINITE, ids=NON_FINITE_IDS)
+@pytest.mark.parametrize("backend", SQLITE_BACKENDS)
+def test_sqlite_handoff_context_rejects_non_finite_without_changing_state(
+    backend: str, value: float, shape: str, tmp_path: Path
+):
+    triage = Agent(name="Triage", instructions="x")
+    billing = Agent(name="Billing", instructions="y")
+    with _sqlite_store(backend, tmp_path) as store:
+        store.set_agent_resolver({"Triage": triage, "Billing": billing}.get)
+        session = store.get_or_create("s", triage, metadata={"tier": "standard"})
+        with pytest.raises(JsonCodecError):
+            session.set_active_agent(billing, {"score": _shaped(value, shape)})
+        assert session.active_agent is triage
+        assert session.metadata == {"tier": "standard"}
+        reloaded = store.get("s")
+        assert reloaded is not None
+        assert reloaded.active_agent.name == "Triage"
+        assert reloaded.metadata == {"tier": "standard"}
+
+
+@pytest.mark.parametrize("shape", SHAPES)
+@pytest.mark.parametrize("value", NON_FINITE, ids=NON_FINITE_IDS)
+@pytest.mark.parametrize("backend", SQLITE_BACKENDS)
+@pytest.mark.asyncio
+async def test_sqlite_turn_metadata_with_non_finite_rolls_back(
+    backend: str, value: float, shape: str, tmp_path: Path
+):
+    agent = Agent(name="A", instructions="x")
+    ScriptedEngine([reply("first"), reply("second")]).attach(agent)
+    with _sqlite_store(backend, tmp_path) as store:
+        runner = Runner(starting_agent=agent, session_store=store)
+        await runner.run_async("s", "hi", metadata={"tier": "standard"})
+        with pytest.raises(JsonCodecError):
+            await runner.run_async("s", "again", metadata={"score": _shaped(value, shape)})
+        session = store.get("s")
+        assert session is not None
+        assert session.metadata == {"tier": "standard"}
+        assert [m.content for m in session.history] == ["hi", "first"]
+
+
+@pytest.mark.parametrize("value", NON_FINITE, ids=NON_FINITE_IDS)
+@pytest.mark.parametrize("backend", SQLITE_BACKENDS)
+@pytest.mark.asyncio
+async def test_sqlite_turn_handoff_context_with_non_finite_rolls_back(
+    backend: str, value: float, tmp_path: Path
+):
+    triage = Agent(name="Triage", instructions="x")
+    billing = Agent(name="Billing", instructions="y")
+    triage.add_handoff(billing)
+
+    @triage.tool
+    def transfer() -> Handoff:
+        return Handoff(target_agent_name="Billing", context_updates={"stats": {"score": [value]}})
+
+    ScriptedEngine([reply("first"), call_tool("transfer"), reply("unused")]).attach(triage, billing)
+    with _sqlite_store(backend, tmp_path) as store:
+        runner = Runner(starting_agent=triage, session_store=store)
+        await runner.run_async("s", "hi", metadata={"tier": "standard"})
+        with pytest.raises(JsonCodecError):
+            await runner.run_async("s", "transfer me")
+        session = store.get("s")
+        assert session is not None
+        assert session.active_agent.name == "Triage"
+        assert session.metadata == {"tier": "standard"}
+        assert [m.content for m in session.history] == ["hi", "first"]
+
+
+def _store_raw_metadata(store: SQLiteSessionStore, session_id: str, metadata_json: str) -> None:
+    """Write metadata text as an earlier release could have stored it."""
+    with store._connection() as conn:
+        conn.execute(
+            "UPDATE chatflow_sessions SET metadata_json = ? WHERE session_id = ?",
+            (metadata_json, session_id),
+        )
+
+
+@pytest.mark.parametrize("backend", SQLITE_BACKENDS)
+@pytest.mark.asyncio
+async def test_sqlite_legacy_non_finite_metadata_keeps_loading_and_round_trips(
+    backend: str, tmp_path: Path
+):
+    agent = Agent(name="A", instructions="x")
+    ScriptedEngine([reply("first"), reply("second"), fail(RuntimeError("boom"))]).attach(agent)
+    with _sqlite_store(backend, tmp_path) as store:
+        runner = Runner(starting_agent=agent, session_store=store)
+        await runner.run_async("s", "hi")
+        _store_raw_metadata(store, "s", '{"legacy": NaN, "nested": {"v": [Infinity, -Infinity]}}')
+
+        loaded = store.get("s")
+        assert loaded is not None
+        assert math.isnan(loaded.metadata["legacy"])
+        assert loaded.metadata["nested"] == {"v": [float("inf"), float("-inf")]}
+
+        # A turn that does not rewrite the legacy keys commits and keeps them.
+        await runner.run_async("s", "again", metadata={"other": 1})
+        # A failing turn restores the legacy values through rollback.
+        with pytest.raises(RuntimeError, match="boom"):
+            await runner.run_async("s", "fails", metadata={"other": 2})
+
+        after = store.get("s")
+        assert after is not None
+        assert math.isnan(after.metadata["legacy"])
+        assert after.metadata["nested"] == {"v": [float("inf"), float("-inf")]}
+        assert after.metadata["other"] == 1
+
+        # Direct writes of other keys also keep the legacy values.
+        after.update_metadata({"other": 3})
+        # Rewriting a legacy key requires a finite value.
+        with pytest.raises(JsonCodecError):
+            after.update_metadata({"nested": {"v": [float("nan")]}})
+        after.update_metadata({"legacy": 0.0})
+        final = store.get("s")
+        assert final is not None
+        assert final.metadata["legacy"] == 0.0
+        assert final.metadata["other"] == 3
+        assert final.metadata["nested"] == {"v": [float("inf"), float("-inf")]}
+
+
+@pytest.mark.asyncio
+async def test_in_memory_store_does_not_validate_non_finite_metadata():
+    # SessionStore keeps metadata as Python objects and never encodes it as JSON.
+    agent = Agent(name="A", instructions="x")
+    ScriptedEngine([reply("ok")]).attach(agent)
+    store = SessionStore()
+    runner = Runner(starting_agent=agent, session_store=store)
+    await runner.run_async("s", "hi", metadata={"score": float("nan")})
+    session = store.get("s")
+    assert session is not None
+    assert math.isnan(session.metadata["score"])
