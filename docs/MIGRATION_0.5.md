@@ -77,3 +77,59 @@ await runner.run_async(
     metadata={"score": score if math.isfinite(score) else None},
 )
 ```
+
+## Message deduplication in custom session stores
+
+In 0.4.x, a custom store built on `BaseSessionStore` inherited
+`is_message_processed()`, which always returned `False`, and
+`record_processed_message()`, which always returned `True`. Every message id was
+treated as new, so `WhatsAppChannel` never skipped a duplicate delivery from Meta.
+In 0.5.0 ([#261](https://github.com/GustavoBaranda/chatflow-agent/issues/261)),
+both inherited methods raise `MessageDedupNotSupportedError` and do not store the
+id, and `BaseSessionStore.supports_message_dedup` is `False`.
+
+`SessionStore`, `SQLiteSessionStore`, and subclasses that inherit their
+implementations already record ids and need no change. A custom store that
+never calls these methods (for example, one used only with `CLIChannel` or
+`TelegramChannel`) also needs no change.
+
+A custom store used with `WhatsAppChannel` must implement deduplication:
+otherwise the webhook returns HTTP 500 with `detail`
+`Message deduplication is not available`, does not queue the message, and does
+not record the id. To implement it, override both methods and set the flag.
+Setting `supports_message_dedup = True` without the overrides still raises, and
+overriding only one method leaves the other one raising.
+`record_processed_message()` must check and record the id atomically and return
+`True` only for a new id:
+
+```python
+import threading
+from typing import ClassVar
+
+from chatflow_agent import BaseSessionStore
+
+
+class MyStore(BaseSessionStore):
+    supports_message_dedup: ClassVar[bool] = True
+
+    def __init__(self) -> None:
+        self._seen: set[str] = set()
+        self._seen_lock = threading.Lock()
+
+    def is_message_processed(self, message_id: str) -> bool:
+        with self._seen_lock:
+            return message_id in self._seen
+
+    def record_processed_message(self, message_id: str) -> bool:
+        with self._seen_lock:
+            if message_id in self._seen:
+                return False
+            self._seen.add(message_id)
+            return True
+
+    # get_or_create(), get(), delete(), list_sessions(), and clear() as before.
+```
+
+This example keeps ids in one process without expiry. A store shared by several
+processes needs an atomic check-and-record in its backend, such as a unique
+key with insert-if-absent, and a retention policy for old ids.

@@ -80,3 +80,61 @@ await runner.run_async(
     metadata={"score": score if math.isfinite(score) else None},
 )
 ```
+
+## Deduplicación de mensajes en tiendas de sesión personalizadas
+
+En 0.4.x, una tienda personalizada basada en `BaseSessionStore` heredaba
+`is_message_processed()`, que siempre devolvía `False`, y
+`record_processed_message()`, que siempre devolvía `True`. Todos los ids de
+mensaje se trataban como nuevos, así que `WhatsAppChannel` nunca descartaba una
+entrega duplicada de Meta. En 0.5.0
+([#261](https://github.com/GustavoBaranda/chatflow-agent/issues/261)), ambos
+métodos heredados lanzan `MessageDedupNotSupportedError` y no guardan el id, y
+`BaseSessionStore.supports_message_dedup` vale `False`.
+
+`SessionStore`, `SQLiteSessionStore` y las subclases que heredan sus
+implementaciones ya registran los ids y no necesitan cambios. Una tienda
+personalizada que nunca llama a estos métodos (por ejemplo, una que solo se usa
+con `CLIChannel` o `TelegramChannel`) tampoco necesita cambios.
+
+Una tienda personalizada que se usa con `WhatsAppChannel` tiene que implementar
+la deduplicación: si no, el webhook responde HTTP 500 con `detail`
+`Message deduplication is not available`, no encola el mensaje y no registra el
+id. Para implementarla, sobrescribe ambos métodos y activa el indicador. Asignar
+`supports_message_dedup = True` sin sobrescribirlos sigue lanzando el error, y
+sobrescribir solo uno deja al otro lanzándolo. `record_processed_message()` tiene
+que comprobar y registrar el id de forma atómica y devolver `True` solo para un
+id nuevo:
+
+```python
+import threading
+from typing import ClassVar
+
+from chatflow_agent import BaseSessionStore
+
+
+class MyStore(BaseSessionStore):
+    supports_message_dedup: ClassVar[bool] = True
+
+    def __init__(self) -> None:
+        self._seen: set[str] = set()
+        self._seen_lock = threading.Lock()
+
+    def is_message_processed(self, message_id: str) -> bool:
+        with self._seen_lock:
+            return message_id in self._seen
+
+    def record_processed_message(self, message_id: str) -> bool:
+        with self._seen_lock:
+            if message_id in self._seen:
+                return False
+            self._seen.add(message_id)
+            return True
+
+    # get_or_create(), get(), delete(), list_sessions() y clear() como antes.
+```
+
+Este ejemplo guarda los ids en un solo proceso y sin vencimiento. Una tienda
+compartida por varios procesos necesita una comprobación y registro atómicos en
+su backend, como una clave única con inserción condicional, y una política de
+retención para los ids antiguos.
