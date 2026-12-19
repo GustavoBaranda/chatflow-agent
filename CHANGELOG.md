@@ -19,6 +19,7 @@ Versioning / Versionado: [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 ### Breaking changes
 
 - **Exhausted tool iterations raise `MaxIterationsError`** ([#272](https://github.com/GustavoBaranda/chatflow-agent/issues/272)). The failed turn rolls back. Runner limits now reject booleans, non-integers, and out-of-range values. See the [0.5 migration guide](docs/MIGRATION_0.5.md).
+- **SQLite session metadata rejects non-finite numbers** ([#218](https://github.com/GustavoBaranda/chatflow-agent/issues/218)). Writing `NaN`, `Infinity`, or `-Infinity` to `SQLiteSessionStore` metadata, at the top level or nested, raises `JsonCodecError` instead of storing text that strict JSON parsers reject. This covers `get_or_create(metadata=...)`, `update_metadata()`, handoff `context_updates`, and the `metadata` argument of `Runner.run_async()` / `run()`; inside a turn the check runs at commit and the turn rolls back. Rows written by earlier releases keep loading, and a stored non-finite value is kept until its key is written again. The in-memory `SessionStore` is unchanged. See the [0.5 migration guide](docs/MIGRATION_0.5.md).
 
 ### Added
 
@@ -338,6 +339,7 @@ If you are upgrading from v0.2.0:
 ### Cambios incompatibles
 
 - **Agotar las iteraciones de herramientas lanza `MaxIterationsError`** ([#272](https://github.com/GustavoBaranda/chatflow-agent/issues/272)). El turno fallido se revierte. Los límites del Runner rechazan booleanos, valores no enteros y valores fuera de rango. Consulta la [guía de migración a 0.5](docs/es/MIGRATION_0.5.md).
+- **Los metadatos de sesión de SQLite rechazan números no finitos** ([#218](https://github.com/GustavoBaranda/chatflow-agent/issues/218)). Escribir `NaN`, `Infinity` o `-Infinity` en los metadatos de `SQLiteSessionStore`, en el nivel superior o anidados, lanza `JsonCodecError` en lugar de guardar texto que los parsers JSON estrictos rechazan. Esto abarca `get_or_create(metadata=...)`, `update_metadata()`, los `context_updates` de una transferencia y el argumento `metadata` de `Runner.run_async()` / `run()`; dentro de un turno la comprobación se hace al confirmarlo y el turno se revierte. Las filas escritas por versiones anteriores se siguen cargando, y un valor no finito guardado se conserva hasta que se vuelva a escribir su clave. El `SessionStore` en memoria no cambia. Consulta la [guía de migración a 0.5](docs/es/MIGRATION_0.5.md).
 
 ### Agregado
 

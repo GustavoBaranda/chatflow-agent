@@ -124,6 +124,7 @@ class JsonCodecError(ChatFlowError):
     def __init__(self, what: str) -> None:
         super().__init__(
             f"{what} is not JSON-serializable and could not be coerced. "
-            "Use JSON-native types, or datetime/date/time (encoded as ISO-8601)."
+            "Use JSON-native types with finite numbers, or datetime/date/time "
+            "(encoded as ISO-8601)."
         )
         self.what = what

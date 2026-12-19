@@ -7,7 +7,10 @@ Tool results and session metadata must be JSON-serializable. Known conversions:
 - ``datetime`` / ``date`` / ``time`` → ISO-8601 strings
 
 Session metadata persistence is strict: anything else raises :class:`JsonCodecError`
-so unsupported objects are not silently stored as strings.
+so unsupported objects are not silently stored as strings. Metadata values that a
+caller writes must also be finite: :func:`check_finite_json` rejects ``NaN``,
+``Infinity`` and ``-Infinity`` at any depth. :func:`dumps_json` itself still encodes
+them, so rows stored by earlier releases keep loading and round-tripping.
 
 Tool wire encoding may additionally coerce remaining leaf values with ``str(...)``
 so providers still receive a JSON string for odd tool return shapes.
@@ -33,6 +36,7 @@ __all__ = [
     "json_default_coercing",
     "to_jsonable",
     "dumps_json",
+    "check_finite_json",
     "encode_tool_content",
 ]
 
@@ -86,6 +90,19 @@ def dumps_json(value: Any, *, what: str = "value", coerce: bool = False) -> str:
     default = json_default_coercing if coerce else json_default
     try:
         return json.dumps(value, default=default)
+    except (TypeError, ValueError, OverflowError) as err:
+        raise JsonCodecError(what) from err
+
+
+def check_finite_json(value: Any, *, what: str = "value") -> None:
+    """Raise :class:`JsonCodecError` unless ``value`` encodes as strict RFC 8259 JSON.
+
+    Uses the strict metadata conversions and rejects non-finite floats (``NaN``,
+    ``Infinity``, ``-Infinity``) at any depth, in dicts, lists, tuples, and
+    dataclasses.
+    """
+    try:
+        json.dumps(value, default=json_default, allow_nan=False)
     except (TypeError, ValueError, OverflowError) as err:
         raise JsonCodecError(what) from err
 
