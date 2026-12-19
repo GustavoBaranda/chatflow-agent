@@ -91,6 +91,8 @@ class TrickleServer:
         self.hold_event = hold_event
         self.status_sequence = list(status_sequence) if status_sequence else []
         self.request_count = 0
+        self.chunks_sent = 0
+        self.body_sent = False
         self.request_received = asyncio.Event()
         self._server: asyncio.AbstractServer | None = None
         self.base_url = ""
@@ -143,9 +145,11 @@ class TrickleServer:
                 await asyncio.sleep(self.chunk_interval)
                 writer.write(b" ")
                 await writer.drain()
+                self.chunks_sent += 1
 
             writer.write(self.body)
             await writer.drain()
+            self.body_sent = True
         except (
             asyncio.CancelledError,
             asyncio.IncompleteReadError,
@@ -273,6 +277,10 @@ async def test_slow_trickle_cuts_attempt_at_attempt_timeout_seconds_without_retr
     # Server trickles 1 byte every 0.15s for 12 chunks (~1.8s total).
     # httpx timeout=1.0 never fires because each chunk arrives well within 1.0s,
     # while attempt_timeout_seconds=0.35 bounds the whole HTTP attempt.
+    # The cut is proven on the server side: the attempt timer and the trickle share
+    # one event loop, so the 0.35s deadline expires before the 12 sequential sleeps
+    # finish even when CPU load delays the loop. Wall-clock time only gets a lower
+    # bound and a loose guard against a hang (#278-class flakiness under load).
     server = TrickleServer(body=_payload_for(kind), chunk_count=12, chunk_interval=0.15)
     async with server.run():
         engine = _make_engine(
@@ -285,9 +293,13 @@ async def test_slow_trickle_cuts_attempt_at_attempt_timeout_seconds_without_retr
         with pytest.raises(ProviderError) as exc_info:
             await engine.generate_turn_async(_agent_for(kind), _history())
         elapsed = time.monotonic() - start
+        chunks_sent_at_failure = server.chunks_sent
+        body_sent_at_failure = server.body_sent
 
     assert server.request_count == 1
-    assert 0.25 <= elapsed < 1.3
+    assert not body_sent_at_failure
+    assert chunks_sent_at_failure < server.chunk_count
+    assert 0.25 <= elapsed < 30.0
     msg = str(exc_info.value)
     assert "TimeoutError" in msg
     assert "0.35s" in msg
