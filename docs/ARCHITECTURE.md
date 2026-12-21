@@ -218,6 +218,7 @@ sequenceDiagram
   - When a tool returns a [`Handoff`](../src/chatflow_agent/types.py), `Runner` verifies that its target is currently declared in `current_agent.handoffs` and matches the authorized instance. Unauthorized or unknown targets raise [`AgentHandoffError`](../src/chatflow_agent/exceptions.py).
   - If a turn exceeds `max_handoffs_per_turn` (default `5`), `Runner` records an error [`ToolResult`](../src/chatflow_agent/types.py), **skips any remaining tool calls in that batch** while preserving call/result parity, and lets the current agent produce a final response.
   - If `max_tool_iterations` (default `10`) is exhausted before a final text response, `Runner` raises `MaxIterationsError` and restores the pre-turn session state. The error exposes the active agent, limit, and executed tool names. Tool side effects persist.
+- **Turn Observability (`turn_id`):** Once the session lock is held, `run_async()` creates a UUIDv4 `turn_id` and logs `turn.start`; `turn.end` follows with `outcome` (`success`, `timeout`, `cancelled`, or `error`) and `duration_ms`, measured with `time.monotonic()` around the turn only, so queue wait is excluded. Inside `_execute_turn()`, `turn.llm_call` (`DEBUG`) follows each engine call with the provider's [`TurnUsage`](../src/chatflow_agent/core/engines/base.py) counts that are not `None`; `turn.tool_call`, `turn.tool_validation_error`, `turn.tool_error`, and `turn.handoff` follow tool execution; `turn.rollback_error` reports a failed restoration. Every event goes to the `chatflow_agent.runner` logger through `_log_turn_event()`, which adds `event`, `turn_id`, `session_id`, and `agent_name` as `LogRecord` attributes, masks phone-number-like session IDs, and swallows logging failures so logging cannot break a turn. Events carry exception class names, never exception messages, tracebacks, message contents, or tool arguments. A tool error's `[trace_id: ...]` is the same UUID as the `turn_id`. `turn_id` is not part of `AgentResponse` or the stored history. The event table is in the README ([Turn Logging & Token Usage](../README.md#turn-logging--token-usage)) and in [Troubleshooting](TROUBLESHOOTING.md#turn-observability-turn_id).
 
 ### 4.3. Checkpoints, Failure Atomicity & Rollback (`core/runner.py`, `core/memory.py`)
 
@@ -374,6 +375,7 @@ All custom framework errors inherit from [`ChatFlowError`](../src/chatflow_agent
 Exception
  └── ChatFlowError
       ├── ConfigurationError        (also subclasses ValueError; raised on invalid agent/engine/provider configuration)
+      ├── MaxIterationsError        (.agent_name, .max_tool_iterations, .tool_calls_executed; tool iteration limit reached, turn rolled back)
       ├── ProviderError             (raised when communication with an LLM provider fails)
       ├── DependencyError           (.feature, .extra_package; raised when an optional extra is missing)
       ├── ToolExecutionError        (.tool_name, .original_error; raised when a tool fails at runtime)

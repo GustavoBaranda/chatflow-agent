@@ -274,7 +274,8 @@ Testing rules:
 
 - English is the primary user-documentation language. Keep the relevant Spanish counterpart
   semantically equivalent: `README.md` / `README.es.md`, `docs/ARCHITECTURE.md` /
-  `docs/es/ARCHITECTURE.md`, `docs/MIGRATION_0.4.md` / `docs/es/MIGRATION_0.4.md`, and
+  `docs/es/ARCHITECTURE.md`, `docs/MIGRATION_0.4.md` / `docs/es/MIGRATION_0.4.md`,
+  `docs/MIGRATION_0.5.md` / `docs/es/MIGRATION_0.5.md`, and
   `docs/TROUBLESHOOTING.md` / `docs/es/TROUBLESHOOTING.md`. `CONTRIBUTING.md`, `CHANGELOG.md`
   and `SECURITY.md` contain both languages.
 - Documentation must describe implemented behavior. Verify signatures, defaults, errors,

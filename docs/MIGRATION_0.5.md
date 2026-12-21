@@ -1,6 +1,8 @@
 🌐 Language: **English** | [Español](es/MIGRATION_0.5.md)
 
-# Migrating exhausted turns to 0.5.0
+# Migrating to 0.5.0
+
+## Exhausted tool iterations raise `MaxIterationsError`
 
 In 0.4.x, reaching `max_tool_iterations` saved an internal fallback as a model
 reply and returned it in `AgentResponse.content`. In 0.5.0, this outcome raises

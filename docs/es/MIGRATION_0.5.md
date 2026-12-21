@@ -1,6 +1,8 @@
 🌐 Idioma: [English](../MIGRATION_0.5.md) | **Español**
 
-# Migrar los turnos agotados a 0.5.0
+# Migrar a 0.5.0
+
+## Agotar las iteraciones de herramientas lanza `MaxIterationsError`
 
 En 0.4.x, alcanzar `max_tool_iterations` guardaba un mensaje interno como
 respuesta del modelo y lo devolvía en `AgentResponse.content`. En 0.5.0, este
