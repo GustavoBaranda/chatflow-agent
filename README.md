@@ -663,7 +663,9 @@ Validation also applies when application code calls a decorated `Tool` directly,
 | `ToolExecutionError` | `ChatFlowError` | Raised when a tool call fails directly via `Tool.execute_async()`. |
 | `ToolArgumentValidationError` | `ToolExecutionError` | Raised when LLM-provided arguments fail schema validation prior to tool execution. |
 | `AgentHandoffError` | `ChatFlowError` | Raised when a handoff targets an unknown or unauthorized agent (not declared in `current_agent.handoffs`). |
+| `MaxIterationsError` | `ChatFlowError` | Raised when `max_tool_iterations` is reached without a final reply, after the turn is rolled back. Exposes `agent_name`, `max_tool_iterations`, and `tool_calls_executed`. |
 | `ReentrantTurnError` | `ChatFlowError`, `RuntimeError` | Raised when a turn attempts to start another turn for the same session inline. |
+| `CrossLoopTurnError` | `ChatFlowError`, `RuntimeError` | Raised by `SessionStore` when `run_async()` or `reset_session_async()` targets a session that is already in use on another event loop, instead of waiting on a lock that cannot be shared across loops. |
 | `SessionDeletedError` | `ChatFlowError` | Raised when a running SQLite turn's session is deleted concurrently. |
 | `MessageDedupNotSupportedError` | `ChatFlowError` | Raised when `is_message_processed()` or `record_processed_message()` is called on a store that does not record message ids. |
 | `DependencyError` | `ChatFlowError` | Raised when an optional provider or channel package is not installed. |
@@ -733,6 +735,34 @@ finally:
 
 * **Turn Failure Rollback:** If an LLM request times out, rate limits, or crashes mid-turn, ChatFlow automatically rolls back dialogue history to the last consistent turn in memory and SQLite (note: rollback reverts conversational history; external side effects of already executed tools are not rolled back), ensuring clean context without orphaned partial turns. See [Tool Idempotency & Side-Effect Handling](#tool-idempotency--side-effect-handling) for how to design tools that are safe to retry.
   * With `SQLiteSessionStore`, the rollback restores the history, active agent and metadata the turn started from, including messages pruned by the sliding window during the turn. If anything else changed the session during the turn (another context updating its metadata or agent, a reset, a delete, or a writer outside the supported scope above), only the failed turn's own changes are reverted, other writers' messages, agent and metadata are kept, and a warning is logged.
+
+### Turn Logging & Token Usage
+
+`Runner` logs each turn on the standard `chatflow_agent.runner` logger, with no extra dependency. Every turn gets a UUIDv4 `turn_id` once the session lock is held, so time spent waiting in the queue is not part of the turn. Each record carries `event`, `turn_id`, `session_id`, and `agent_name` as `LogRecord` attributes, plus the fields below:
+
+| Event | Level | Extra fields |
+| :--- | :--- | :--- |
+| `turn.start` | `INFO` | None |
+| `turn.end` | `INFO` on success, `WARNING` on timeout or cancellation, `ERROR` on error | `outcome`, `duration_ms`, and `error_type` when the turn failed |
+| `turn.handoff` | `INFO` | `target_agent_name` |
+| `turn.llm_call` | `DEBUG` | `provider` and `model` when known, and the token counts the provider reported |
+| `turn.tool_call` | `DEBUG` | `tool_name` |
+| `turn.tool_validation_error` | `WARNING` | `tool_name`, `error_type` |
+| `turn.tool_error` | `ERROR` | `trace_id` (the same UUID as `turn_id`), `tool_name`, `error_type`, and `original_error_type` when present |
+| `turn.rollback_error` | `ERROR` | `error_type` |
+
+```python
+import logging
+
+logging.basicConfig(format="%(levelname)s %(name)s %(message)s")
+logging.getLogger("chatflow_agent.runner").setLevel(logging.INFO)  # DEBUG adds LLM calls and tool calls
+```
+
+These records never include user messages, model replies, tool arguments, API keys, raw exception messages, or tracebacks. Session IDs that look like phone numbers (7 to 15 digits, with an optional leading `+`) are masked, for example `5491***432`; other session IDs are logged as given. `turn_id` is not returned in `AgentResponse` and is not stored in the session.
+
+**Token usage:** `EngineTurnResult.usage` is a `TurnUsage` (exported from `chatflow_agent`) with `input_tokens`, `output_tokens`, `total_tokens`, `reasoning_tokens`, and `raw` (a read-only copy of the provider's usage payload), or `None` when the provider reports nothing. A field the provider omits, or reports with an invalid value, stays `None`: nothing is estimated or added up. For example, `AnthropicEngine` leaves `total_tokens` and `reasoning_tokens` as `None`. `AgentResponse` and the stored history do not include usage. Read it from `turn.llm_call` at `DEBUG` level, or from `EngineTurnResult.usage` in a `BaseEngine` subclass that wraps another engine.
+
+More detail: [Troubleshooting: turn observability](docs/TROUBLESHOOTING.md#turn-observability-turn_id) and [ARCHITECTURE section 4.2](docs/ARCHITECTURE.md#42-orchestration-concurrency--turn-lifecycle-corerunnerpy).
 
 ---
 

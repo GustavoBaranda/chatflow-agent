@@ -664,7 +664,9 @@ La validación también se aplica cuando el código de la aplicación llama dire
 | `ToolExecutionError` | `ChatFlowError` | Lanzada cuando falla la ejecución directa de una herramienta mediante `Tool.execute_async()`. |
 | `ToolArgumentValidationError` | `ToolExecutionError` | Lanzada cuando los argumentos provistos por el LLM no superan la validación de esquema antes de ejecutar la herramienta. |
 | `AgentHandoffError` | `ChatFlowError` | Lanzada cuando un handoff apunta a un agente destino desconocido o no autorizado (no declarado en `current_agent.handoffs`). |
+| `MaxIterationsError` | `ChatFlowError` | Lanzada cuando se alcanza `max_tool_iterations` sin una respuesta final, después de revertir el turno. Expone `agent_name`, `max_tool_iterations` y `tool_calls_executed`. |
 | `ReentrantTurnError` | `ChatFlowError`, `RuntimeError` | Lanzada cuando un turno intenta iniciar otro turno de la misma sesión en línea. |
+| `CrossLoopTurnError` | `ChatFlowError`, `RuntimeError` | Lanzada por `SessionStore` cuando `run_async()` o `reset_session_async()` apuntan a una sesión que ya está en uso en otro bucle de eventos, en lugar de esperar un candado que no puede compartirse entre bucles. |
 | `SessionDeletedError` | `ChatFlowError` | Lanzada cuando la sesión SQLite de un turno en curso se elimina concurrentemente. |
 | `MessageDedupNotSupportedError` | `ChatFlowError` | Lanzada cuando se llama a `is_message_processed()` o `record_processed_message()` en un almacén que no registra ids de mensaje. |
 | `DependencyError` | `ChatFlowError` | Lanzada cuando falta instalar un paquete opcional de proveedor o canal. |
@@ -734,6 +736,34 @@ finally:
 
 * **Rollback ante fallas en el turno:** Si una solicitud al LLM excede el tiempo de espera o falla a mitad de turno, ChatFlow revierte automáticamente el historial de conversación al último turno consistente en memoria y SQLite (nota: revierte el historial conversacional; no deshace efectos secundarios externos de tools ya ejecutadas), garantizando un contexto limpio sin turnos huérfanos. Consulta [Idempotencia de tools y efectos secundarios](#idempotencia-de-tools-y-efectos-secundarios) para diseñar tools seguras ante reintentos.
   * Con `SQLiteSessionStore`, el rollback restaura el historial, el agente activo y la metadata con los que empezó el turno, incluidos los mensajes que la ventana deslizante podó durante el turno. Si algo más modificó la sesión durante el turno (otro contexto que cambió su metadata o su agente, un reset, un delete o un escritor fuera del alcance indicado arriba), solo se revierten los cambios del turno fallido, se conservan los mensajes, el agente y la metadata de los otros escritores, y se registra una advertencia.
+
+### Registro por turno y uso de tokens
+
+`Runner` registra cada turno en el logger estándar `chatflow_agent.runner`, sin dependencias adicionales. Cada turno recibe un `turn_id` UUIDv4 en cuanto obtiene el candado de la sesión, así que el tiempo de espera en la cola no forma parte del turno. Cada registro lleva `event`, `turn_id`, `session_id` y `agent_name` como atributos del `LogRecord`, además de los campos siguientes:
+
+| Evento | Nivel | Campos adicionales |
+| :--- | :--- | :--- |
+| `turn.start` | `INFO` | Ninguno |
+| `turn.end` | `INFO` si termina bien, `WARNING` por timeout o cancelación, `ERROR` por error | `outcome`, `duration_ms` y `error_type` cuando el turno falló |
+| `turn.handoff` | `INFO` | `target_agent_name` |
+| `turn.llm_call` | `DEBUG` | `provider` y `model` cuando se conocen, y los tokens que informó el proveedor |
+| `turn.tool_call` | `DEBUG` | `tool_name` |
+| `turn.tool_validation_error` | `WARNING` | `tool_name`, `error_type` |
+| `turn.tool_error` | `ERROR` | `trace_id` (el mismo UUID que `turn_id`), `tool_name`, `error_type` y `original_error_type` cuando existe |
+| `turn.rollback_error` | `ERROR` | `error_type` |
+
+```python
+import logging
+
+logging.basicConfig(format="%(levelname)s %(name)s %(message)s")
+logging.getLogger("chatflow_agent.runner").setLevel(logging.INFO)  # DEBUG agrega las llamadas al LLM y a tools
+```
+
+Estos registros nunca incluyen mensajes del usuario, respuestas del modelo, argumentos de tools, claves de API, mensajes de excepción crudos ni tracebacks. Los IDs de sesión con forma de número de teléfono (de 7 a 15 dígitos, con un `+` inicial opcional) se enmascaran, por ejemplo `5491***432`; los demás IDs de sesión se registran tal cual. `turn_id` no se devuelve en `AgentResponse` ni se guarda en la sesión.
+
+**Uso de tokens:** `EngineTurnResult.usage` es un `TurnUsage` (exportado desde `chatflow_agent`) con `input_tokens`, `output_tokens`, `total_tokens`, `reasoning_tokens` y `raw` (una copia de solo lectura del uso que informó el proveedor), o `None` cuando el proveedor no informa nada. Un campo que el proveedor omite, o informa con un valor inválido, queda en `None`: no se estima ni se suma nada. Por ejemplo, `AnthropicEngine` deja `total_tokens` y `reasoning_tokens` en `None`. `AgentResponse` y el historial guardado no incluyen el uso. Léelo desde `turn.llm_call` en nivel `DEBUG`, o desde `EngineTurnResult.usage` en una subclase de `BaseEngine` que envuelva otro motor.
+
+Más detalle: [Solución de problemas: observabilidad por turno](docs/es/TROUBLESHOOTING.md#observabilidad-por-turno-turn_id) y [ARCHITECTURE, sección 4.2](docs/es/ARCHITECTURE.md#42-orquestación-concurrencia-y-ciclo-de-vida-del-turno-corerunnerpy).
 
 ---
 
