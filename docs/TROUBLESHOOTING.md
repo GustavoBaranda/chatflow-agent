@@ -20,7 +20,7 @@ Common problems when installing and running `chatflow-agent`, with the exact mes
 
 **Cause:** an older `0.3.x` release is installed in the active environment and does not include every `0.4.0` API.
 
-**Fix:** upgrade to the latest stable `0.4.x` release, as shown in the README's [Installation & Requirements](../README.md#installation--requirements) section:
+**Fix:** upgrade to the latest release, as shown in the README's [Installation & Requirements](../README.md#installation--requirements) section:
 
 ```bash
 pip install --upgrade chatflow-agent

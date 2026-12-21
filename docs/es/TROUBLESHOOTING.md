@@ -20,7 +20,7 @@ Problemas frecuentes al instalar y ejecutar `chatflow-agent`, con los mensajes e
 
 **Causa:** hay instalada una versión anterior de la serie `0.3.x` en el entorno activo, que no incluye todas las APIs de `0.4.0`.
 
-**Solución:** actualiza a la última versión estable `0.4.x`, como se indica en la sección [Instalación y requisitos](../../README.es.md#instalación-y-requisitos) del README:
+**Solución:** actualiza a la última versión, como se indica en la sección [Instalación y requisitos](../../README.es.md#instalación-y-requisitos) del README:
 
 ```bash
 pip install --upgrade chatflow-agent

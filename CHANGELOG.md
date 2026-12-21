@@ -16,6 +16,10 @@ Versioning / Versionado: [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-21
+
+First Beta release. The package classifier is now `Development Status :: 4 - Beta`. This release contains breaking changes: read the [0.5 migration guide](docs/MIGRATION_0.5.md) before upgrading from `0.4.x`.
+
 ### Breaking changes
 
 - **Exhausted tool iterations raise `MaxIterationsError`** ([#272](https://github.com/GustavoBaranda/chatflow-agent/issues/272), [#280](https://github.com/GustavoBaranda/chatflow-agent/pull/280) by [@curforever](https://github.com/curforever)). The failed turn rolls back. Runner limits now reject booleans, non-integers, and out-of-range values. See the [0.5 migration guide](docs/MIGRATION_0.5.md).
@@ -30,6 +34,8 @@ Versioning / Versionado: [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Changed
 
+- **Development status: Beta** ([#262](https://github.com/GustavoBaranda/chatflow-agent/issues/262)). The PyPI classifier changes from `Development Status :: 5 - Production/Stable` to `Development Status :: 4 - Beta`, and the README, `SECURITY.md`, and release notes use the same label. Published `0.4.1` artifacts are unchanged. `SECURITY.md` now supports only `0.5.0`.
+- **Release verification checks the documentation.** `scripts/verify_release.py`, which runs before the PyPI upload, and the test suite now fail when the README, `docs/ARCHITECTURE.md` (English and Spanish), `CHANGELOG.md`, `SECURITY.md`, or the bug report template do not describe the version being released, or when `[Unreleased]` still has entries.
 - **Weekly dependency audit** ([#265](https://github.com/GustavoBaranda/chatflow-agent/issues/265), [#277](https://github.com/GustavoBaranda/chatflow-agent/pull/277)). The Dependency Audit workflow runs `pip-audit` on the core wheel and on the `all` extra for every pull request to `main`, every push to `main`, and once a week. Dependabot opens weekly update pull requests for `pip` and GitHub Actions. Advisory exceptions go only in `.github/pip-audit-ignore.txt`, following the policy in `SECURITY.md`.
 - **CI actions and build tools pinned to exact versions** ([#285](https://github.com/GustavoBaranda/chatflow-agent/pull/285) by [@rahul05ranjan](https://github.com/rahul05ranjan), follow-up to [#284](https://github.com/GustavoBaranda/chatflow-agent/issues/284)). `actions/checkout` and `actions/setup-python` use pinned commit SHAs in every workflow, and the `pip`, `build`, and `twine` versions the workflows install are pinned exactly. The package and its dependency ranges are unchanged.
 - **Scope and limits documented in one place** ([#260](https://github.com/GustavoBaranda/chatflow-agent/issues/260), [#271](https://github.com/GustavoBaranda/chatflow-agent/pull/271); [#269](https://github.com/GustavoBaranda/chatflow-agent/issues/269), [#276](https://github.com/GustavoBaranda/chatflow-agent/pull/276)). The README lists what one turn in one process guarantees and what it does not, with mechanisms in `docs/ARCHITECTURE.md` and symptoms in `docs/TROUBLESHOOTING.md`. Speech-to-text and text-to-speech stay outside the core install.
@@ -348,6 +354,10 @@ If you are upgrading from v0.2.0:
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-21
+
+Primera versión Beta. El clasificador del paquete ahora es `Development Status :: 4 - Beta`. Esta versión contiene cambios incompatibles: lee la [guía de migración a 0.5](docs/es/MIGRATION_0.5.md) antes de actualizar desde `0.4.x`.
+
 ### Cambios incompatibles
 
 - **Agotar las iteraciones de herramientas lanza `MaxIterationsError`** ([#272](https://github.com/GustavoBaranda/chatflow-agent/issues/272), [#280](https://github.com/GustavoBaranda/chatflow-agent/pull/280) por [@curforever](https://github.com/curforever)). El turno fallido se revierte. Los límites del Runner rechazan booleanos, valores no enteros y valores fuera de rango. Consulta la [guía de migración a 0.5](docs/es/MIGRATION_0.5.md).
@@ -362,6 +372,8 @@ If you are upgrading from v0.2.0:
 
 ### Cambiado
 
+- **Estado de desarrollo: Beta** ([#262](https://github.com/GustavoBaranda/chatflow-agent/issues/262)). El clasificador de PyPI pasa de `Development Status :: 5 - Production/Stable` a `Development Status :: 4 - Beta`, y el README, `SECURITY.md` y las notas de versión usan la misma etiqueta. Los artefactos publicados de `0.4.1` no cambian. `SECURITY.md` ahora da soporte solo a `0.5.0`.
+- **La verificación del release comprueba la documentación.** `scripts/verify_release.py`, que se ejecuta antes de subir a PyPI, y la suite de tests ahora fallan cuando el README, `docs/ARCHITECTURE.md` (inglés y español), `CHANGELOG.md`, `SECURITY.md` o la plantilla de reporte de errores no describen la versión que se publica, o cuando `[Unreleased]` todavía tiene entradas.
 - **Auditoría semanal de dependencias** ([#265](https://github.com/GustavoBaranda/chatflow-agent/issues/265), [#277](https://github.com/GustavoBaranda/chatflow-agent/pull/277)). El workflow Dependency Audit ejecuta `pip-audit` sobre el wheel base y sobre el extra `all` en cada pull request a `main`, en cada push a `main` y una vez por semana. Dependabot abre pull requests semanales de actualización para `pip` y GitHub Actions. Las excepciones de avisos van solo en `.github/pip-audit-ignore.txt`, según la política de `SECURITY.md`.
 - **Acciones de CI y herramientas de build fijadas a versiones exactas** ([#285](https://github.com/GustavoBaranda/chatflow-agent/pull/285) por [@rahul05ranjan](https://github.com/rahul05ranjan), continuación de [#284](https://github.com/GustavoBaranda/chatflow-agent/issues/284)). `actions/checkout` y `actions/setup-python` usan SHAs de commit fijos en todos los workflows, y las versiones de `pip`, `build` y `twine` que instalan los workflows están fijadas exactamente. El paquete y sus rangos de dependencias no cambian.
 - **Alcance y límites documentados en un solo lugar** ([#260](https://github.com/GustavoBaranda/chatflow-agent/issues/260), [#271](https://github.com/GustavoBaranda/chatflow-agent/pull/271); [#269](https://github.com/GustavoBaranda/chatflow-agent/issues/269), [#276](https://github.com/GustavoBaranda/chatflow-agent/pull/276)). El README enumera lo que garantiza un turno dentro de un proceso y lo que no, con los mecanismos en `docs/es/ARCHITECTURE.md` y los síntomas en `docs/es/TROUBLESHOOTING.md`. La voz a texto y el texto a voz quedan fuera de la instalación base.
@@ -674,7 +686,8 @@ Si ya instalaste o integraste la versión v0.2.0:
 2. **Actualizá el parseo de respuesta del Webhook:** Si tenías clientes o scripts esperando el campo sincrónico `reply` en el JSON de respuesta de POST `/webhook`, actualizalos para esperar `{"status": "success", "messages_queued": N}`.
 3. **Reducí el valor de `max_turns`:** Si tu configuración anterior inflaba `max_turns` para contar mensajes sueltos (por ejemplo, `max_turns=40` para retener unos ~10 turnos reales), reducilo al número real de turnos deseados (por ejemplo, bajalo a `max_turns=10`). Mantener el número anterior retendrá aproximadamente 4 veces más contexto que antes.
 
-[Unreleased]: https://github.com/GustavoBaranda/chatflow-agent/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/GustavoBaranda/chatflow-agent/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/GustavoBaranda/chatflow-agent/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/GustavoBaranda/chatflow-agent/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/GustavoBaranda/chatflow-agent/compare/v0.4.0rc3...v0.4.0
 [0.4.0rc3]: https://github.com/GustavoBaranda/chatflow-agent/compare/v0.4.0rc2...v0.4.0rc3
