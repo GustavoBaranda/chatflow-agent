@@ -9,6 +9,7 @@
 
 [![CI](https://github.com/GustavoBaranda/chatflow-agent/actions/workflows/test.yml/badge.svg)](https://github.com/GustavoBaranda/chatflow-agent/actions/workflows/test.yml)
 [![PyPI version](https://img.shields.io/pypi/v/chatflow-agent.svg)](https://pypi.org/project/chatflow-agent/)
+[![Status: Beta](https://img.shields.io/badge/status-beta-orange.svg)](#scope-and-limits)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Code style: ruff](https://img.shields.io/badge/code%20style-ruff-000000.svg)](https://github.com/astral-sh/ruff)
@@ -25,7 +26,7 @@ pip install chatflow-agent
 `chatflow-agent` is an async-first Python framework for orchestrating multi-agent conversational workflows across real-world messaging channels. Inspired by lightweight agent handoff patterns, it combines provider-agnostic LLM engines with built-in concurrency locks, transactional turn rollbacks, SQLite persistence, and turnkey channel adapters for **WhatsApp (Meta Cloud API)**, **Telegram**, and **CLI**, plus a custom webhook example application.
 
 > [!NOTE]
-> **What's New in `0.4.1` (current stable, 2026-12-07):** Keyword-only retry settings on `OpenAIEngine` and `AnthropicEngine` (`max_retries=3`, `base_delay=1.0`, `max_delay=10.0`) plus optional `attempt_timeout_seconds`; stricter `GeminiEngine` constructor checks; optional `turn_timeout` on `TelegramChannel` and on `Runner.run()`; `dedup_ttl_hours` must be a finite number of hours in `(0, 1000000]`; `CLIChannel` `/reset` goes through `Runner.reset_session()`; file-backed SQLite turns commit once, at the end. The `0.4.0` line still supplies the native `httpx` `GeminiEngine`, runtime Pydantic tool-argument validation, credential redaction, and collision-resistant synthetic tool-call IDs. See the [0.4.1 changelog](CHANGELOG.md#041---2026-12-07), the [0.4.0 changelog](CHANGELOG.md#040---2026-11-22), and the [`0.3.4` → `0.4.0` Migration Guide](docs/MIGRATION_0.4.md).
+> **What's New in `0.5.0` (Beta, 2026-12-21):** The first Beta release. Breaking changes: exhausting `max_tool_iterations` raises `MaxIterationsError` and rolls the turn back; `SQLiteSessionStore` rejects `NaN` and `Infinity` in the session metadata it writes; a custom session store used with `WhatsAppChannel` must implement message deduplication. New: turn-level logging with a `turn_id` on the `chatflow_agent.runner` logger; optional provider token usage (`TurnUsage`) on `EngineTurnResult`; the public `chatflow_agent.testing.ScriptedEngine` test double; an optional `turn_timeout` on `CLIChannel`. The `webhook` extra is deprecated and will be removed in `0.6.0`. `0.4.1` (2026-12-07) remains the last release of the `0.4` line. Read the [0.5 migration guide](docs/MIGRATION_0.5.md) before upgrading from `0.4.x`, and see the [0.5.0 changelog](CHANGELOG.md#050---2026-12-21).
 
 ![chatflow-agent Architecture: Input Channels (WhatsApp, Telegram, Webhook, CLI) connected to Runner and Session Memory, orchestrating a Triage Agent and a Specialist Agent with autonomous peer handoff and @agent.tool actions](https://raw.githubusercontent.com/GustavoBaranda/chatflow-agent/main/docs/images/architecture-en.png)
 
@@ -58,15 +59,15 @@ pip install chatflow-agent
 * **Omnichannel Connectors:** Built-in adapters for **WhatsApp (Meta Cloud API)**, **Telegram**, and interactive **CLI**, plus an example custom webhook application built with Starlette.
 * **Multi-Provider Freedom:** Run agents on **Google Gemini**, **OpenAI**, **Anthropic Claude**, **xAI Grok**, **DeepSeek**, **Groq**, or local models via **Ollama** (**Google Gemma**, Llama, Mistral, Qwen, Phi) and **vLLM**—even mixing different providers within the same multi-agent swarm.
 * **Autonomous Peer Handoffs:** Agents delegate conversations to specialist peers dynamically based on user intent, persisting the active specialist and session metadata across turns and server restarts.
-* **Production-Hardened Resilience:** Per-session `asyncio.Lock` serialization, non-blocking worker-thread offloading for file-backed SQLite stores, automatic history/agent/metadata rollback on mid-turn failures or timeouts, and an anti-500 webhook shield for Meta Cloud API.
+* **Built-in Resilience:** Per-session `asyncio.Lock` serialization, non-blocking worker-thread offloading for file-backed SQLite stores, automatic history/agent/metadata rollback on mid-turn failures or timeouts, and an anti-500 webhook shield for Meta Cloud API.
 
 ---
 
 ## Scope and limits
 
-`chatflow-agent` 0.4.1 runs one complete turn inside one process. The list below is that contract. It is not a schedule of later features. Mechanisms are in [Scope and limits](docs/ARCHITECTURE.md#scope-and-limits). What you see when a limit is hit is in [Troubleshooting](docs/TROUBLESHOOTING.md).
+`chatflow-agent` 0.5.0 runs one complete turn inside one process. The list below is that contract. It is not a schedule of later features. Mechanisms are in [Scope and limits](docs/ARCHITECTURE.md#scope-and-limits). What you see when a limit is hit is in [Troubleshooting](docs/TROUBLESHOOTING.md).
 
-* **Complete turns.** `Runner.run_async()` finishes a turn and returns one `AgentResponse`, or restores the checkpoint and raises. `BaseEngine.generate_turn_async()` returns one `EngineTurnResult` (`text`, `tool_calls`, `raw_response`) after the provider response is complete. There is no token-streaming method.
+* **Complete turns.** `Runner.run_async()` finishes a turn and returns one `AgentResponse`, or restores the checkpoint and raises. `BaseEngine.generate_turn_async()` returns one `EngineTurnResult` (`text`, `tool_calls`, `raw_response`, and optional `usage`) after the provider response is complete. There is no token-streaming method.
 * **Concurrency.** Turns of one session take an `asyncio.Lock` for one store instance and one running event loop. Other sessions can proceed. `SessionStore` raises `CrossLoopTurnError` when that session is already in use on another loop. `SQLiteSessionStore` does not raise that error, and turns from different loops can interleave. Separate processes and store instances are not coordinated.
 * **SQLite.** A `Runner` turn on `SQLiteSessionStore` keeps history, the active agent, and metadata in memory and writes them once, at the end, in `commit_turn()`. A crash before that commit leaves the previous committed turn. Writes made outside a turn still commit immediately. A file-backed store persists with that file. `SQLiteSessionStore(":memory:")` is lost when the store is closed or the process exits. `busy_timeout` is 10 seconds per operation. This is not a distributed lock.
 * **Synchronous tools.** A `def` tool runs on a worker thread. A turn timeout or cancellation does not stop it after it has started. That session stays fenced until the callable returns or raises. Other sessions continue.

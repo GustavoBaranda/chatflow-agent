@@ -81,7 +81,10 @@ body:
       label: "chatflow-agent Version / Versión de chatflow-agent"
       description: "Which version are you using? Run `python -c 'import chatflow_agent; print(chatflow_agent.__version__)'`"
       options:
-        - "0.3.4 (Latest)"
+        - "0.5.0 (Latest)"
+        - "0.4.1"
+        - "0.4.0"
+        - "0.3.4"
         - "0.3.3"
         - "0.3.2"
         - "0.3.1"

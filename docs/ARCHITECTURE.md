@@ -2,7 +2,7 @@
 
 # Architecture Overview — `chatflow-agent`
 
-`chatflow-agent` is an async-first, multi-provider Python framework for building conversational AI systems with multi-agent handoffs, tool schema generation and wrapped tool execution, transactional session persistence, and production-hardened messaging channels.
+`chatflow-agent` is an async-first, multi-provider Python framework for building conversational AI systems with multi-agent handoffs, tool schema generation and wrapped tool execution, transactional session persistence, and messaging channels with built-in safeguards.
 
 This document describes the internal architecture, runtime invariants, concurrency model, and subsystem boundaries implemented in `src/chatflow_agent/`.
 
@@ -10,7 +10,7 @@ This document describes the internal architecture, runtime invariants, concurren
 
 ## Scope and limits
 
-`chatflow-agent` 0.4.1 guarantees one complete turn inside one process. The items below are limits of this implementation. They are not a list of work committed for a later version. The README states the same contract in [Scope and limits](../README.md#scope-and-limits). Later sections describe the mechanisms; this section is the boundary.
+`chatflow-agent` 0.5.0 guarantees one complete turn inside one process. The items below are limits of this implementation. They are not a list of work committed for a later version. The README states the same contract in [Scope and limits](../README.md#scope-and-limits). Later sections describe the mechanisms; this section is the boundary.
 
 ### Complete turns
 

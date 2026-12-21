@@ -2,7 +2,7 @@
 
 # Descripción de Arquitectura — `chatflow-agent`
 
-`chatflow-agent` es un framework Python asíncrono y multiproveedor para construir sistemas de IA conversacional con transferencias (*handoffs*) entre múltiples agentes, generación de esquemas y ejecución encapsulada de herramientas, persistencia transaccional de sesiones y canales de mensajería endurecidos para producción.
+`chatflow-agent` es un framework Python asíncrono y multiproveedor para construir sistemas de IA conversacional con transferencias (*handoffs*) entre múltiples agentes, generación de esquemas y ejecución encapsulada de herramientas, persistencia transaccional de sesiones y canales de mensajería con salvaguardas integradas.
 
 Este documento describe la arquitectura interna, las invariantes en tiempo de ejecución, el modelo de concurrencia y los límites entre subsistemas implementados en `src/chatflow_agent/`.
 
@@ -10,7 +10,7 @@ Este documento describe la arquitectura interna, las invariantes en tiempo de ej
 
 ## Alcance y límites
 
-`chatflow-agent` 0.4.1 garantiza un turno completo dentro de un proceso. Los puntos siguientes son límites de esta implementación. No son una lista de trabajo comprometido para una versión posterior. El README enuncia el mismo contrato en [Alcance y limitaciones](../../README.es.md#alcance-y-limitaciones). Las secciones posteriores describen los mecanismos; esta sección es el límite.
+`chatflow-agent` 0.5.0 garantiza un turno completo dentro de un proceso. Los puntos siguientes son límites de esta implementación. No son una lista de trabajo comprometido para una versión posterior. El README enuncia el mismo contrato en [Alcance y limitaciones](../../README.es.md#alcance-y-limitaciones). Las secciones posteriores describen los mecanismos; esta sección es el límite.
 
 ### Turnos completos
 

@@ -1,7 +1,7 @@
 """Release verification script for chatflow-agent.
 
-Validates that a GitHub release matches repository metadata and is integrated into main
-before publishing to PyPI.
+Validates that a GitHub release matches repository metadata and documentation and is
+integrated into main before publishing to PyPI.
 """
 
 from __future__ import annotations
@@ -71,6 +71,73 @@ def get_init_version(init_path: Path) -> str:
                         return node.value.value.strip()
 
     raise ValueError(f"Could not find static __version__ string assignment in '{init_path}'.")
+
+
+def _release_doc_phrases(version: str) -> dict[str, list[str]]:
+    """Text each user-facing document must contain for ``version``, keyed by path."""
+    return {
+        "README.md": [
+            f"What's New in `{version}`",
+            f"`chatflow-agent` {version} runs one complete turn",
+        ],
+        "README.es.md": [
+            f"Novedades en `{version}`",
+            f"`chatflow-agent` {version} ejecuta un turno completo",
+        ],
+        "docs/ARCHITECTURE.md": [f"`chatflow-agent` {version} guarantees one complete turn"],
+        "docs/es/ARCHITECTURE.md": [f"`chatflow-agent` {version} garantiza un turno completo"],
+        "SECURITY.md": [f"| `{version}` (Latest) |", f"| `{version}` (Última) |"],
+        ".github/ISSUE_TEMPLATE/bug_report.yml": [f'- "{version} (Latest)"'],
+    }
+
+
+def find_stale_release_docs(version: str, repo_root: Path) -> list[str]:
+    """Return one message per user-facing document that does not describe ``version``.
+
+    Checks the README and ARCHITECTURE (English and Spanish), ``SECURITY.md``, the bug
+    report template, and ``CHANGELOG.md``: a dated ``## [version]`` heading in each
+    language, its compare link, and empty ``[Unreleased]`` sections.
+    """
+    problems: list[str] = []
+    for relative, phrases in _release_doc_phrases(version).items():
+        path = repo_root / relative
+        if not path.is_file():
+            problems.append(f"{relative} is missing.")
+            continue
+        text = path.read_text(encoding="utf-8")
+        problems.extend(
+            f"{relative} does not contain {phrase!r}." for phrase in phrases if phrase not in text
+        )
+
+    changelog = repo_root / "CHANGELOG.md"
+    if not changelog.is_file():
+        problems.append("CHANGELOG.md is missing.")
+        return problems
+    text = changelog.read_text(encoding="utf-8")
+    escaped = re.escape(version)
+    headings = re.findall(rf"^## \[{escaped}\] - \d{{4}}-\d{{2}}-\d{{2}}$", text, re.MULTILINE)
+    if len(headings) != 2:
+        problems.append(
+            f"CHANGELOG.md needs a dated '## [{version}] - YYYY-MM-DD' heading in the English "
+            f"and Spanish sections; found {len(headings)}."
+        )
+    if not re.search(rf"^\[{escaped}\]: \S+\.\.\.v{escaped}$", text, re.MULTILINE):
+        problems.append(f"CHANGELOG.md has no '[{version}]: .../compare/...v{version}' link.")
+    for match in re.finditer(r"^## \[Unreleased\]$(.*?)(?=^## |\Z)", text, re.MULTILINE | re.DOTALL):
+        if match.group(1).strip():
+            problems.append("CHANGELOG.md still has entries under [Unreleased].")
+            break
+    return problems
+
+
+def verify_release_docs(version: str, repo_root: Path) -> None:
+    """Raise ValueError listing every user-facing document that is stale for ``version``."""
+    problems = find_stale_release_docs(version, repo_root)
+    if problems:
+        details = "\n".join(f"  - {problem}" for problem in problems)
+        raise ValueError(
+            f"Release documentation does not describe version '{version}':\n{details}"
+        )
 
 
 def run_git_command(args: list[str], cwd: Path) -> str:
@@ -172,6 +239,9 @@ def verify_release(
         )
 
     print("  [OK] Version consistency verified across tag, pyproject.toml, and __init__.py")
+
+    verify_release_docs(tag_version, repo_root)
+    print(f"  [OK] Release documentation describes version '{tag_version}'")
 
     tag_commit, target_commit = verify_git_ancestry_and_checkout(tag, repo_root, target_ref)
     print(f"  [OK] Checkout HEAD matches tag commit: {tag_commit[:8]}")
