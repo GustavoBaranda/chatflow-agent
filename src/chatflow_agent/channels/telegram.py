@@ -114,7 +114,7 @@ class TelegramChannel(BaseChannel):
         try:
             from telegram import Update
             from telegram.constants import ChatAction
-            from telegram.error import RetryAfter
+            from telegram.error import BadRequest, Forbidden, NetworkError, RetryAfter
             from telegram.ext import Application, BaseUpdateProcessor, filters
             from telegram.warnings import PTBDeprecationWarning
         except ImportError as err:
@@ -145,6 +145,9 @@ class TelegramChannel(BaseChannel):
         self._update_cls = Update
         self._action_cls = ChatAction
         self._retry_after_cls = RetryAfter
+        self._bad_request_cls = BadRequest
+        self._forbidden_cls = Forbidden
+        self._network_error_cls = NetworkError
         self._ptb_deprecation_warning_cls: type[Warning] = PTBDeprecationWarning
         self._filters = filters
 
@@ -238,6 +241,33 @@ class TelegramChannel(BaseChannel):
                 )
                 return False
 
+    async def _handle_reply_error(self, update: Any, err: Exception, *, sent_any: bool) -> None:
+        """React to a failed reply chunk after a successful turn (#311). Logs name the class only.
+
+        ``BadRequest`` is checked before ``NetworkError``, its base class in
+        python-telegram-bot; ``TimedOut`` is the other ``NetworkError`` subclass.
+        """
+        name = type(err).__name__
+        if isinstance(err, self._bad_request_cls):
+            logger.error(f"Telegram rejected the reply ({name}).")
+        elif isinstance(err, self._forbidden_cls):
+            # Usually the user blocked the bot or left the chat: a fallback would fail too.
+            logger.error(f"Telegram refused the reply ({name}); fallback_message is not sent.")
+            return
+        elif isinstance(err, self._network_error_cls):
+            # Delivery is uncertain: the chunk may have reached the chat, so sending the
+            # fallback or retrying could duplicate or contradict it.
+            logger.error(
+                f"Telegram reply delivery is uncertain ({name}); fallback_message is not sent "
+                "and the reply is not retried."
+            )
+            return
+        else:
+            # Same message as before #311 for errors outside the cases above.
+            logger.error(f"Error processing Telegram message ({name}).")
+        if not sent_any:
+            await self._send_fallback(update)
+
     async def _handle_message(self, update: Any, context: Any) -> None:
         """Process standard incoming text messages from Telegram with error resilience."""
         if not update.effective_chat or not update.message or not update.message.text:
@@ -256,7 +286,6 @@ class TelegramChannel(BaseChannel):
         except Exception:
             pass
 
-        sent_any = False
         try:
             response: AgentResponse = await self.dispatch_async(
                 session_id=chat_id,
@@ -272,10 +301,6 @@ class TelegramChannel(BaseChannel):
             if not (reply_text or "").strip():
                 reply_text = self.fallback_message
             chunks = split_message(reply_text, max_len=4096)
-            for chunk in chunks:
-                if not await self._send_chunk(update, chunk):
-                    return
-                sent_any = True
         except asyncio.TimeoutError:
             # The runner already rolled the turn back. Do not log the user text or the
             # bot token; the handler then returns so the next update can be processed.
@@ -283,12 +308,23 @@ class TelegramChannel(BaseChannel):
                 f"Turn timed out after {self.turn_timeout}s (turn_timeout) "
                 f"for chat_id={chat_id}; the turn was rolled back."
             )
-            if not sent_any:
-                await self._send_fallback(update)
+            await self._send_fallback(update)
+            return
         except Exception as err:
             logger.error(f"Error processing Telegram message ({type(err).__name__}).")
-            if not sent_any:
-                await self._send_fallback(update)
+            await self._send_fallback(update)
+            return
+
+        # The turn succeeded: a failure now is about delivering its reply.
+        sent_any = False
+        for chunk in chunks:
+            try:
+                if not await self._send_chunk(update, chunk):
+                    return
+            except Exception as err:
+                await self._handle_reply_error(update, err, sent_any=sent_any)
+                return
+            sent_any = True
 
     def run(self, **kwargs: Any) -> None:
         """Start polling for Telegram updates.
