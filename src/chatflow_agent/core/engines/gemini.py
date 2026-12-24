@@ -57,6 +57,33 @@ _MODEL_ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 # OpenAI, [a-zA-Z0-9_-]+ for Anthropic, and distinct from OpenAI's call_* prefix).
 _GEMINI_SYNTHETIC_ID_PREFIX = "cf_gemini_"
 _GEMINI_SYNTHETIC_ID_PATTERN = re.compile(r"cf_gemini_[0-9a-f]{24}")
+# candidates[0].finishReason values from Google's Candidate.FinishReason reference (#310).
+# A truncated response keeps its text but never runs its function calls; a blocked or
+# malformed one is discarded. Other values (OTHER, IMAGE_OTHER, NO_IMAGE, new ones) are logged.
+_NORMAL_FINISH_REASONS = frozenset({"STOP", "FINISH_REASON_UNSPECIFIED"})
+_TRUNCATED_FINISH_REASONS = frozenset({"MAX_TOKENS", "CONTINUATION"})
+_DISCARDED_FINISH_REASONS = frozenset(
+    {
+        # Blocked or filtered output.
+        "SAFETY",
+        "RECITATION",
+        "LANGUAGE",
+        "BLOCKLIST",
+        "PROHIBITED_CONTENT",
+        "SPII",
+        "IMAGE_SAFETY",
+        "IMAGE_PROHIBITED_CONTENT",
+        "IMAGE_RECITATION",
+        "ESCALATION",
+        "PUP_LIMITED_DISABLED",
+        # Malformed output or a tool-call failure.
+        "MALFORMED_FUNCTION_CALL",
+        "UNEXPECTED_TOOL_CALL",
+        "TOO_MANY_TOOL_CALLS",
+        "MISSING_THOUGHT_SIGNATURE",
+        "MALFORMED_RESPONSE",
+    }
+)
 # Value Google documents for function calls the API did not generate (history from an
 # earlier version or another provider): it skips thought-signature validation.
 # https://ai.google.dev/gemini-api/docs/generate-content/thought-signatures
@@ -549,6 +576,11 @@ class GeminiEngine(BaseEngine):
                     extracted_calls.append(call)
             if text_chunks:
                 extracted_text = "".join(text_chunks)
+            _check_finish_reason(
+                candidate.get("finishReason"),
+                has_text=bool(extracted_text),
+                has_tool_calls=bool(extracted_calls),
+            )
 
         return EngineTurnResult(
             text=extracted_text,
@@ -569,6 +601,44 @@ def _extract_usage(data: dict[str, Any]) -> TurnUsage | None:
         total_tokens=_optional_non_negative_int(raw_usage, "totalTokenCount"),
         reasoning_tokens=_optional_non_negative_int(raw_usage, "thoughtsTokenCount"),
         raw=raw_usage,
+    )
+
+
+def _check_finish_reason(finish_reason: object, *, has_text: bool, has_tool_calls: bool) -> None:
+    """Raise or warn according to ``finishReason`` (#310); messages carry no content."""
+    if finish_reason is None:
+        return
+    if not isinstance(finish_reason, str):
+        logger.warning(
+            "Gemini returned a non-string finishReason (%s); using the response as returned.",
+            type(finish_reason).__name__,
+        )
+        return
+    if not finish_reason or finish_reason in _NORMAL_FINISH_REASONS:
+        return
+    if finish_reason in _DISCARDED_FINISH_REASONS:
+        raise ProviderError(
+            f"Gemini did not return a usable response (finishReason={finish_reason}); "
+            "the response was discarded."
+        )
+    if finish_reason in _TRUNCATED_FINISH_REASONS:
+        if has_tool_calls:
+            raise ProviderError(
+                f"Gemini response was cut off (finishReason={finish_reason}) while "
+                "requesting tool calls; no tool was run."
+            )
+        if not has_text:
+            raise ProviderError(
+                f"Gemini response was cut off (finishReason={finish_reason}) with no content."
+            )
+        logger.warning(
+            "Gemini response stopped early (finishReason=%s); output may be truncated.",
+            finish_reason,
+        )
+        return
+    logger.warning(
+        "Gemini returned an unhandled finishReason=%r; using the response as returned.",
+        finish_reason[:60],
     )
 
 
