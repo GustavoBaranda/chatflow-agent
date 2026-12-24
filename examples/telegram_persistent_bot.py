@@ -81,7 +81,9 @@ def main() -> None:
         )
 
         # 5. Telegram Channel
-        telegram_token = os.environ.get("TELEGRAM_BOT_TOKEN", "YOUR_BOT_TOKEN_HERE")
+        telegram_token = os.environ.get("TELEGRAM_BOT_TOKEN")
+        if not telegram_token:
+            sys.exit("TELEGRAM_BOT_TOKEN environment variable is missing.")
         channel = TelegramChannel(
             token=telegram_token,
             start_message="Welcome. How can we assist you today?",
