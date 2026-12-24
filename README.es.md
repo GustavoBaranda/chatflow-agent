@@ -451,11 +451,11 @@ load_dotenv()
 | **vLLM / Servidor Local** | `OpenAIEngine` | *No requiere en `localhost`* | `base_url="http://localhost:8000/v1"`, `model="..."` |
 
 > [!NOTE]
-> **Tools con modelos de razonamiento.** Las llamadas a tools, incluidas las transferencias, funcionan con los modelos de la tabla anterior. Dos limitaciones actuales afectan a los modelos que razonan por defecto:
-> * `OpenAIEngine` usa Chat Completions y todavía no puede enviar `reasoning_effort`. Los modelos GPT-5.6 y GPT-6 razonan por defecto, y Chat Completions rechaza sus tools salvo con `reasoning_effort="none"` ([#302](https://github.com/GustavoBaranda/chatflow-agent/issues/302)). `gpt-5.4-mini` no razona por defecto y funciona.
-> * `AnthropicEngine` no conserva los bloques de thinking de Claude entre llamadas a tools ([#303](https://github.com/GustavoBaranda/chatflow-agent/issues/303)). Con los modelos que piensan por defecto, como Claude Sonnet 5.5 y 5.6, el razonamiento se pierde entre llamadas y la API puede responder HTTP 400. `claude-sonnet-4-6` se ejecuta sin thinking salvo que una petición lo active.
+> **Tools con modelos de razonamiento.** Según la documentación de cada proveedor, los modelos de la tabla anterior son los recomendados para las llamadas a tools, incluidas las transferencias. Dos limitaciones actuales afectan a los modelos que razonan por defecto:
+> * `OpenAIEngine` usa Chat Completions y todavía no puede enviar `reasoning_effort`. Los modelos GPT-5.6 y GPT-6 razonan por defecto, y Chat Completions rechaza sus tools salvo con `reasoning_effort="none"` ([#302](https://github.com/GustavoBaranda/chatflow-agent/issues/302)). Según la documentación de OpenAI, `gpt-5.4-mini` no razona por defecto.
+> * `AnthropicEngine` no conserva los bloques de thinking de Claude entre llamadas a tools ([#303](https://github.com/GustavoBaranda/chatflow-agent/issues/303)). Con los modelos que piensan por defecto, como Claude Sonnet 5.5 y 5.6, el razonamiento se pierde entre llamadas y la API puede responder HTTP 400. Según la documentación de Anthropic, `claude-sonnet-4-6` se ejecuta sin thinking salvo que una petición lo active.
 >
-> Recomendados hoy para usar tools: `gemini-3.5-flash-lite`, `gpt-5.4-mini`, `claude-sonnet-4-6` y `grok-4.7`.
+> Recomendados hoy para usar tools, según la documentación de cada proveedor: `gemini-3.5-flash-lite`, `gpt-5.4-mini`, `claude-sonnet-4-6` y `grok-4.7`.
 
 * **Motores HTTPX integrados:** Todos los motores (`GeminiEngine`, `OpenAIEngine` y `AnthropicEngine`) vienen incluidos de serie con `pip install chatflow-agent`, sin necesidad de instalar SDKs adicionales por proveedor.
 * **Variables de entorno adicionales:** `GeminiEngine` también acepta `GOOGLE_API_KEY` como alternativa y `GOOGLE_GEMINI_BASE_URL` para endpoints personalizados. `Ollama` lee opcionalmente `OLLAMA_API_KEY`, y cualquier preset de `OpenAIEngine` respeta `<PROVEEDOR>_BASE_URL` (por ejemplo, `OPENAI_BASE_URL`, `OLLAMA_BASE_URL`).

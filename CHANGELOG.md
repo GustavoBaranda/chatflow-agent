@@ -32,7 +32,7 @@ Fixes for the `0.5` Beta. One change can break existing code: an `Agent` with a 
 
 ### Documentation
 
-- **Tools with reasoning models.** The README explains that `OpenAIEngine` cannot send `reasoning_effort` yet, so GPT-5.6 and GPT-6 tools fail on Chat Completions ([#302](https://github.com/GustavoBaranda/chatflow-agent/issues/302)), and that `AnthropicEngine` does not keep Claude's thinking blocks between tool calls ([#303](https://github.com/GustavoBaranda/chatflow-agent/issues/303)). It lists the models recommended for tools today.
+- **Tools with reasoning models.** The README explains that `OpenAIEngine` cannot send `reasoning_effort` yet, so GPT-5.6 and GPT-6 tools fail on Chat Completions ([#302](https://github.com/GustavoBaranda/chatflow-agent/issues/302)), and that `AnthropicEngine` does not keep Claude's thinking blocks between tool calls ([#303](https://github.com/GustavoBaranda/chatflow-agent/issues/303)). It lists the models recommended for tools according to each provider's documentation.
 
 ### Known issues
 
@@ -392,7 +392,7 @@ Correcciones para la Beta `0.5`. Un cambio puede afectar código existente: un `
 
 ### Documentación
 
-- **Tools con modelos de razonamiento.** El README explica que `OpenAIEngine` todavía no puede enviar `reasoning_effort`, por lo que las tools de GPT-5.6 y GPT-6 fallan en Chat Completions ([#302](https://github.com/GustavoBaranda/chatflow-agent/issues/302)), y que `AnthropicEngine` no conserva los bloques de thinking de Claude entre llamadas a tools ([#303](https://github.com/GustavoBaranda/chatflow-agent/issues/303)). También indica qué modelos se recomiendan hoy para usar tools.
+- **Tools con modelos de razonamiento.** El README explica que `OpenAIEngine` todavía no puede enviar `reasoning_effort`, por lo que las tools de GPT-5.6 y GPT-6 fallan en Chat Completions ([#302](https://github.com/GustavoBaranda/chatflow-agent/issues/302)), y que `AnthropicEngine` no conserva los bloques de thinking de Claude entre llamadas a tools ([#303](https://github.com/GustavoBaranda/chatflow-agent/issues/303)). También indica qué modelos se recomiendan para usar tools según la documentación de cada proveedor.
 
 ### Problemas conocidos
 
