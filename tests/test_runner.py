@@ -368,13 +368,18 @@ async def test_runner_handoff_limit_preserves_tool_result_parity(
         max_handoffs_per_turn=max_handoffs,
         max_tool_iterations=max_tool_iterations,
     )
+    # With max_handoffs=0 the first handoff hits the limit. With max_handoffs=1 it is
+    # accepted, and every later call of the response is skipped unrun (#313), so the
+    # second handoff never reaches the limit.
+    ran_calls = calls[:2] if max_handoffs else calls[:-2]
+    expected_executed = ["before", "accepted"] if max_handoffs else ["before", "rejected"]
 
     if max_tool_iterations == 1:
         with pytest.raises(MaxIterationsError) as caught:
             await runner.run_async(session_id="limit_parity", user_message="Help with billing.")
-        assert caught.value.tool_calls_executed == [call.name for call in calls[:-2]]
+        assert caught.value.tool_calls_executed == [call.name for call in ran_calls]
         assert caught.value.agent_name == ("Billing" if max_handoffs else "Triage")
-        assert executed == ["before"] + (["accepted"] if max_handoffs else []) + ["rejected"]
+        assert executed == expected_executed
         session = runner.get_session("limit_parity")
         assert session is not None
         assert session.history == []
@@ -394,10 +399,13 @@ async def test_runner_handoff_limit_preserves_tool_result_parity(
     ]
     assert results[0].content == "before"
     assert [result.is_error for result in results] == [False] * (1 + max_handoffs) + [True] * 3
-    assert "Maximum agent transfers exceeded" in results[-3].content
+    if max_handoffs:
+        assert all("transferred to agent 'Billing'" in result.content for result in results[-3:])
+    else:
+        assert "Maximum agent transfers exceeded" in results[-3].content
     assert all("skipped" in result.content.lower() for result in results[-2:])
-    assert executed == ["before"] + (["accepted"] if max_handoffs else []) + ["rejected"]
-    assert response.tool_calls_executed == [call.name for call in calls[:-2]]
+    assert executed == expected_executed
+    assert response.tool_calls_executed == [call.name for call in ran_calls]
     assert response.active_agent_name == ("Billing" if max_handoffs else "Triage")
     assert session.metadata == ({"transfer": "accepted"} if max_handoffs else {})
     if max_handoffs:

@@ -170,7 +170,11 @@ async def test_runner_rolls_back_active_agent_and_metadata_in_memory_on_failure(
 
 @pytest.mark.asyncio
 async def test_runner_rolls_back_active_agent_and_metadata_on_unregistered_handoff() -> None:
-    """If a second handoff in the same batch targets an unregistered agent, prior handoff state rolls back."""
+    """If a later handoff in the same turn targets an unregistered agent, prior handoff state rolls back.
+
+    Since #313 a second handoff in the same response is skipped, so the new agent makes
+    the invalid one in its own response.
+    """
     billing_agent = Agent(name="Billing", instructions="Handle billing.")
     triage_agent = Agent(
         name="Triage",
@@ -185,7 +189,7 @@ async def test_runner_rolls_back_active_agent_and_metadata_on_unregistered_hando
             context_updates={"routed_to": "Billing"},
         )
 
-    @triage_agent.tool
+    @billing_agent.tool
     def invalid_handoff() -> Handoff:
         return Handoff(
             target_agent_name="NonExistentAgent",
@@ -201,7 +205,7 @@ async def test_runner_rolls_back_active_agent_and_metadata_on_unregistered_hando
     runner = Runner(
         starting_agent=triage_agent,
         session_store=store,
-        engine=ScriptedEngine([call_tools(call_tool("valid_handoff"), call_tool("invalid_handoff"))]),
+        engine=ScriptedEngine([call_tools(call_tool("valid_handoff")), call_tool("invalid_handoff")]),
     )
 
     with pytest.raises(AgentHandoffError):
