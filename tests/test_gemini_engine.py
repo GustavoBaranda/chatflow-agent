@@ -273,7 +273,7 @@ async def test_history_maps_roles_function_calls_and_function_responses() -> Non
             "role": "model",
             "parts": [
                 {"text": "Checking."},
-                {"functionCall": {"name": "weather", "args": {"city": "Paris"}}},
+                {"functionCall": {"name": "weather", "args": {"city": "Paris"}}, "thoughtSignature": "skip_thought_signature_validator"},
                 {"functionCall": {"name": "clock", "args": {}}},
             ],
         },
@@ -1216,7 +1216,7 @@ async def test_runner_tool_call_round_trip() -> None:
     contents = recorder.bodies()[1]["contents"]
     assert contents[1] == {
         "role": "model",
-        "parts": [{"functionCall": {"name": "get_weather", "args": {"city": "Paris"}}}],
+        "parts": [{"functionCall": {"name": "get_weather", "args": {"city": "Paris"}}, "thoughtSignature": "skip_thought_signature_validator"}],
     }
     assert contents[2] == {
         "role": "user",
@@ -1275,7 +1275,10 @@ async def test_runner_sends_gemini_function_call_ids_back_with_the_matching_resp
     contents = recorder.bodies()[1]["contents"]
     assert contents[1] == {
         "role": "model",
-        "parts": [{"functionCall": with_id(weather_call, weather_id)}, {"functionCall": with_id(time_call, time_id)}],
+        "parts": [
+            {"functionCall": with_id(weather_call, weather_id), "thoughtSignature": "skip_thought_signature_validator"},
+            {"functionCall": with_id(time_call, time_id)},
+        ],
     }
     assert contents[2] == {
         "role": "user",

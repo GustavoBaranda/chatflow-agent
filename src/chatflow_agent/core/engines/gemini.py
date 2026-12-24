@@ -57,6 +57,10 @@ _MODEL_ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 # OpenAI, [a-zA-Z0-9_-]+ for Anthropic, and distinct from OpenAI's call_* prefix).
 _GEMINI_SYNTHETIC_ID_PREFIX = "cf_gemini_"
 _GEMINI_SYNTHETIC_ID_PATTERN = re.compile(r"cf_gemini_[0-9a-f]{24}")
+# Value Google documents for function calls the API did not generate (history from an
+# earlier version or another provider): it skips thought-signature validation.
+# https://ai.google.dev/gemini-api/docs/generate-content/thought-signatures
+_SKIP_THOUGHT_SIGNATURE_VALIDATOR = "skip_thought_signature_validator"
 
 
 def _synthetic_gemini_tool_call_id() -> str:
@@ -248,9 +252,20 @@ class GeminiEngine(BaseEngine):
                 if msg.content:
                     parts.append({"text": msg.content})
                 if msg.tool_calls:
-                    for call in msg.tool_calls:
+                    # Each thoughtSignature goes back unchanged in the part it came with. A
+                    # message whose calls carry none gets the documented placeholder on its
+                    # first call only, as Gemini validates the first call of each step.
+                    has_signature = any(call.thought_signature for call in msg.tool_calls)
+                    for index, call in enumerate(msg.tool_calls):
                         function_call = {"name": call.name, "args": call.args}
-                        parts.append({"functionCall": _with_provider_id(function_call, call.id, call.name)})
+                        part: dict[str, Any] = {
+                            "functionCall": _with_provider_id(function_call, call.id, call.name)
+                        }
+                        if call.thought_signature:
+                            part["thoughtSignature"] = call.thought_signature
+                        elif index == 0 and not has_signature:
+                            part["thoughtSignature"] = _SKIP_THOUGHT_SIGNATURE_VALIDATOR
+                        parts.append(part)
                 if parts:
                     contents.append({"role": "model", "parts": parts})
 
@@ -525,7 +540,13 @@ class GeminiEngine(BaseEngine):
                     text_chunks.append(text)
                 function_call = part.get("functionCall")
                 if function_call:
-                    extracted_calls.append(_parse_function_call(function_call))
+                    call = _parse_function_call(function_call)
+                    signature = part.get("thoughtSignature")
+                    if signature is not None and not isinstance(signature, str):
+                        raise _malformed("'thoughtSignature' is not a string")
+                    if signature:
+                        call = call.model_copy(update={"thought_signature": signature})
+                    extracted_calls.append(call)
             if text_chunks:
                 extracted_text = "".join(text_chunks)
 

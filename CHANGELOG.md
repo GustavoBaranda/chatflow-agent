@@ -28,6 +28,7 @@ Fixes for the `0.5` Beta. One change can break existing code: an `Agent` with a 
 
 ### Fixed
 
+- **Gemini tool calls keep their thought signatures** ([#306](https://github.com/GustavoBaranda/chatflow-agent/issues/306)). Gemini returns a `thoughtSignature` with function calls and rejects the next request of the turn with HTTP 400 ("Function call ... is missing a thought_signature") when it is not sent back. `GeminiEngine` dropped it, so tool calls and handoffs failed with models that require it, such as `gemini-3.5-flash-lite`; `0.5.0` is likely affected too, because Google routes `gemini-2.5-flash` to that model. The signature is now kept in the new optional `ToolCall.thought_signature` field (hidden from `repr`), stored with the session, and sent back unchanged in the same part. Calls without one (sessions from earlier versions or other providers) get Google's placeholder `skip_thought_signature_validator` on the first call of each model message. Existing SQLite sessions keep loading. `OpenAIEngine` and `AnthropicEngine` never send it.
 - **Configuration errors no longer show credentials from a malformed `base_url`.** The errors for a `base_url` without `model` and for an `OpenAIEngine` custom endpoint without `api_key` show the endpoint without userinfo or query string. A value without an `http`/`https` scheme or without a host, such as `user:pw@host/v1`, `https:/user:pw@host/v1`, or `https:user:pw@host/v1`, was shown with its password; it is now shown as `<invalid URL>`.
 
 ### Documentation
@@ -388,6 +389,7 @@ Correcciones para la Beta `0.5`. Un cambio puede afectar código existente: un `
 
 ### Corregido
 
+- **Las llamadas a tools de Gemini conservan sus firmas de pensamiento** ([#306](https://github.com/GustavoBaranda/chatflow-agent/issues/306)). Gemini devuelve un `thoughtSignature` con las llamadas a funciones y rechaza la siguiente petición del turno con HTTP 400 ("Function call ... is missing a thought_signature") si no se reenvía. `GeminiEngine` lo descartaba, por lo que las llamadas a tools y las transferencias fallaban con los modelos que lo exigen, como `gemini-3.5-flash-lite`; probablemente `0.5.0` también está afectada, porque Google redirige `gemini-2.5-flash` a ese modelo. Ahora la firma se guarda en el nuevo campo opcional `ToolCall.thought_signature` (oculto en `repr`), se almacena con la sesión y se reenvía sin cambios en la misma parte. Las llamadas sin firma (sesiones de versiones anteriores u otros proveedores) reciben el valor de Google `skip_thought_signature_validator` en la primera llamada de cada mensaje del modelo. Las sesiones SQLite existentes se siguen cargando. `OpenAIEngine` y `AnthropicEngine` nunca la envían.
 - **Los errores de configuración ya no muestran credenciales de un `base_url` mal formado.** Los errores de un `base_url` sin `model` y de un endpoint personalizado de `OpenAIEngine` sin `api_key` muestran el endpoint sin usuario, contraseña ni query string. Un valor sin esquema `http`/`https` o sin host, como `user:pw@host/v1`, `https:/user:pw@host/v1` o `https:user:pw@host/v1`, se mostraba con su contraseña; ahora se muestra como `<invalid URL>`.
 
 ### Documentación
