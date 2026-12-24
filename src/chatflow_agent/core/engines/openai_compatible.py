@@ -298,6 +298,7 @@ class OpenAIEngine(BaseEngine):
         ).rstrip("/")
 
         env_key_name = preset.get("env_key", f"{provider_key.upper()}_API_KEY")
+        self._env_key_name = env_key_name
 
         self.api_key: str | None
         if api_key is None and _is_local_base_url(self.base_url):
@@ -397,6 +398,15 @@ class OpenAIEngine(BaseEngine):
         history: list[Message],
     ) -> EngineTurnResult:
         """Execute chat completion against an OpenAI-compatible endpoint."""
+        # Only an official endpoint without api_key and without its environment variable
+        # leaves the key as None (#314). api_key="" is an explicit choice to send no
+        # credential, and local and custom endpoints never reach this state.
+        if self.api_key is None:
+            raise ProviderError(
+                f"{self.provider.upper()} API key is not configured. Set the "
+                f"{self._env_key_name} environment variable or pass api_key "
+                "(api_key='' sends no credential)."
+            )
         messages = self._format_history_to_messages(agent.get_instructions(), history)
         all_tools = agent.get_all_tools()
 

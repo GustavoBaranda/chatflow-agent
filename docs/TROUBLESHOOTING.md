@@ -63,6 +63,14 @@ Gemini API client is not configured. Set GEMINI_API_KEY environment variable or 
 
 **Fix:** set `ANTHROPIC_API_KEY` or pass `api_key`. Passing `api_key=""` deliberately sends no credential (for example, to an unauthenticated gateway).
 
+### `ProviderError: OPENAI API key is not configured`
+
+The same message names `XAI`, `GROQ`, or `DEEPSEEK`, with the matching variable, for those providers.
+
+**Cause:** `OpenAIEngine` targets the provider's official endpoint, and found no key in `api_key` or in the provider's environment variable (`OPENAI_API_KEY`, `XAI_API_KEY`, `DEEPSEEK_API_KEY`, or `GROQ_API_KEY`). The engine raises before sending the request.
+
+**Fix:** set the variable named in the message or pass `api_key`. Passing `api_key=""` deliberately sends no credential. Ollama and other local endpoints do not need a key.
+
 ### `ConfigurationError` when creating an `Agent` or the `Runner`
 
 Invalid provider settings fail when the `Agent` is created. The `Runner` also validates every agent's engine configuration when it is created. Common messages:
