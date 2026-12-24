@@ -32,6 +32,16 @@ _ISO_DATE_PATTERN = re.compile(
 # Well-known credential prefixes that should be redacted even under generic query param names.
 _SECRET_VALUE_PREFIXES = ("sk-", "pk-", "rk-", "AIza", "EAAG", "ghp_", "gho_", "ghu_", "eyJ")
 
+# Phone-number-like session IDs (WhatsApp uses the sender's number as the session ID).
+_PHONE_SESSION_ID_PATTERN = re.compile(r"\+?\d{7,15}")
+
+
+def mask_session_id(session_id: str) -> str:
+    """Mask a phone-number-like session ID for logs (e.g. 5491***678); return others as is."""
+    if _PHONE_SESSION_ID_PATTERN.fullmatch(session_id):
+        return f"{session_id[:4]}***{session_id[-3:]}"
+    return session_id
+
 
 def _is_sensitive_query_param(key: str, value: str) -> bool:
     """Return True if a URL query parameter should have its value redacted globally."""

@@ -9,6 +9,7 @@ import json
 import logging
 import math
 import numbers
+import traceback
 import uuid
 from collections.abc import AsyncIterator, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
@@ -93,6 +94,16 @@ def _mask_phone(phone: str) -> str:
     if len(phone) <= 6:
         return "***"
     return f"{phone[:4]}***{phone[-3:]}"
+
+
+def _masked_traceback(err: BaseException, phone: str) -> str:
+    """Format ``err`` with its traceback and chained causes, the phone number masked (#312).
+
+    Errors such as ``SessionDeletedError`` carry the session ID, which is the sender's
+    phone number, so the text is masked before it is logged instead of passing exc_info.
+    """
+    text = "".join(traceback.format_exception(type(err), err, err.__traceback__)).rstrip()
+    return text.replace(phone, _mask_phone(phone)) if phone else text
 
 
 def _fallback_wamid(msg: dict[str, Any]) -> str:
@@ -621,13 +632,22 @@ class WhatsAppChannel(BaseChannel):
                 )
                 reply_text = self.fallback_message
             except asyncio.TimeoutError as err:
-                logger.exception(
-                    f"TimeoutError raised while dispatching wamid={wamid} from {masked_phone} "
-                    f"(not a channel limit): {err}"
+                logger.error(
+                    "TimeoutError raised while dispatching wamid=%s from %s "
+                    "(not a channel limit):\n%s",
+                    wamid,
+                    masked_phone,
+                    _masked_traceback(err, sender_phone),
                 )
                 reply_text = self.fallback_message
             except Exception as err:
-                logger.exception(f"Error dispatching wamid={wamid} from {masked_phone}: {err}")
+                logger.error(
+                    "Error dispatching wamid=%s from %s (%s):\n%s",
+                    wamid,
+                    masked_phone,
+                    type(err).__name__,
+                    _masked_traceback(err, sender_phone),
+                )
                 reply_text = self.fallback_message
             finally:
                 _dispatch_limits.reset(limits_token)
@@ -636,14 +656,25 @@ class WhatsAppChannel(BaseChannel):
                 await self._send_outbound_whatsapp(to_phone=sender_phone, text=reply_text)
 
         except Exception as unhandled:
-            logger.exception(f"Unhandled error in BG task wamid={wamid}: {unhandled}")
+            logger.error(
+                "Unhandled error in BG task wamid=%s from %s (%s):\n%s",
+                wamid,
+                masked_phone,
+                type(unhandled).__name__,
+                _masked_traceback(unhandled, sender_phone),
+            )
             if self.access_token and self.phone_number_id:
                 try:
                     await self._send_outbound_whatsapp(
                         to_phone=sender_phone, text=self.fallback_message
                     )
                 except Exception as fb_err:
-                    logger.exception(f"Failed to deliver fallback to {masked_phone}: {fb_err}")
+                    logger.error(
+                        "Failed to deliver fallback to %s (%s):\n%s",
+                        masked_phone,
+                        type(fb_err).__name__,
+                        _masked_traceback(fb_err, sender_phone),
+                    )
 
     async def _send_outbound_whatsapp(self, to_phone: str, text: str) -> None:
         """Send message back to user via Meta WhatsApp Cloud API, chunking long replies.

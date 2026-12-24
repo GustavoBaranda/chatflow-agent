@@ -18,6 +18,7 @@ from pathlib import Path
 from types import TracebackType
 from typing import Any, ClassVar, NoReturn, TypeVar, cast
 
+from chatflow_agent.core._redaction import mask_session_id
 from chatflow_agent.core.agent import DEFAULT_GEMINI_MODEL, Agent
 from chatflow_agent.core.json_codec import check_finite_json, dumps_json
 from chatflow_agent.exceptions import (
@@ -567,7 +568,7 @@ class SQLiteSessionContext(SessionContext):
                 logger.warning(
                     "Session %r was deleted while a turn was waiting for it; "
                     "the turn starts a new, empty session.",
-                    self.session_id,
+                    mask_session_id(self.session_id),
                 )
                 conn.execute(
                     "DELETE FROM chatflow_messages WHERE session_id = ?", (self.session_id,)
@@ -881,7 +882,7 @@ class SQLiteSessionContext(SessionContext):
             "Session %r was modified outside its lock during a failed turn; "
             "reverting only this turn's own changes. Concurrent use of one session from "
             "several store instances, processes or threads is not supported.",
-            self.session_id,
+            mask_session_id(self.session_id),
         )
         conn.executemany(
             "DELETE FROM chatflow_messages WHERE id = ?",

@@ -778,6 +778,8 @@ logging.getLogger("chatflow_agent.runner").setLevel(logging.INFO)  # DEBUG adds 
 
 These records never include user messages, model replies, tool arguments, API keys, raw exception messages, or tracebacks. Session IDs that look like phone numbers (7 to 15 digits, with an optional leading `+`) are masked, for example `5491***432`; other session IDs are logged as given. `turn_id` is not returned in `AgentResponse` and is not stored in the session.
 
+The same masking applies to the `SQLiteSessionStore` warnings. `WhatsAppChannel` logs a background turn's error with its class and its traceback, chained causes included, with the sender's number masked. Errors raised to your code, such as `SessionDeletedError`, keep the full session ID in their message.
+
 **Token usage:** `EngineTurnResult.usage` is a `TurnUsage` (exported from `chatflow_agent`) with `input_tokens`, `output_tokens`, `total_tokens`, `reasoning_tokens`, and `raw` (a read-only copy of the provider's usage payload), or `None` when the provider reports nothing. A field the provider omits, or reports with an invalid value, stays `None`: nothing is estimated or added up. For example, `AnthropicEngine` leaves `total_tokens` and `reasoning_tokens` as `None`. `AgentResponse` and the stored history do not include usage. Read it from `turn.llm_call` at `DEBUG` level, or from `EngineTurnResult.usage` in a `BaseEngine` subclass that wraps another engine.
 
 More detail: [Troubleshooting: turn observability](docs/TROUBLESHOOTING.md#turn-observability-turn_id) and [ARCHITECTURE section 4.2](docs/ARCHITECTURE.md#42-orchestration-concurrency--turn-lifecycle-corerunnerpy).
