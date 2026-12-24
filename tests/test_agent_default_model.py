@@ -57,7 +57,7 @@ def test_base_url_error_does_not_echo_credentials() -> None:
         )
 
     message = str(exc_info.value)
-    assert "llm.example.com" in message
+    assert "https://llm.example.com/v1" in message
     assert "s3cret-pass" not in message
     assert "s3cret-query" not in message
 
