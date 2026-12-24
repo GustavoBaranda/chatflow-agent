@@ -36,6 +36,7 @@ from chatflow_agent.core.memory import (
 from chatflow_agent.exceptions import (
     AgentHandoffError,
     ConfigurationError,
+    JsonCodecError,
     MaxIterationsError,
     ReentrantTurnError,
     ToolArgumentValidationError,
@@ -1209,12 +1210,55 @@ class Runner:
                             )
                             break
                         else:
-                            tool_results.append(
-                                ToolResult(
-                                    tool_call_id=call.id,
-                                    name=call.name,
-                                    content=to_jsonable(raw_output),
+                            try:
+                                content = to_jsonable(raw_output)
+                            except JsonCodecError as err:
+                                # A circular reference or a non-string key (#315). The tool
+                                # already ran, so report it like any other tool failure;
+                                # neither the log nor the model gets the raw value.
+                                trace_id = active_turn_id
+                                original_error_type = type(err.__cause__).__name__
+                                _log_turn_event(
+                                    logging.ERROR,
+                                    "turn.tool_error",
+                                    turn_id=active_turn_id,
+                                    session_id=session.session_id,
+                                    agent_name=current_agent.name,
+                                    message=(
+                                        "Tool result could not be encoded [trace_id: %s] "
+                                        "[turn_id: %s] - Tool: '%s' on agent '%s' "
+                                        "(error_type=%s, original_error_type=%s)"
+                                    ),
+                                    args=(
+                                        trace_id,
+                                        active_turn_id,
+                                        call.name,
+                                        current_agent.name,
+                                        type(err).__name__,
+                                        original_error_type,
+                                    ),
+                                    extra_fields={
+                                        "trace_id": trace_id,
+                                        "tool_name": call.name,
+                                        "error_type": type(err).__name__,
+                                        "original_error_type": original_error_type,
+                                    },
                                 )
+                                tool_results.append(
+                                    ToolResult(
+                                        tool_call_id=call.id,
+                                        name=call.name,
+                                        content=(
+                                            "Tool result could not be encoded as JSON "
+                                            f"[trace_id: {trace_id}]. Please try a different "
+                                            "approach or inform the user."
+                                        ),
+                                        is_error=True,
+                                    )
+                                )
+                                continue
+                            tool_results.append(
+                                ToolResult(tool_call_id=call.id, name=call.name, content=content)
                             )
 
                     # Append tool results to conversation history

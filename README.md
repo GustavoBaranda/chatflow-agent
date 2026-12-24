@@ -654,7 +654,7 @@ if __name__ == "__main__":
 
 `Tool` inspects Python type annotations and builds provider-compatible schemas automatically:
 
-**JSON-serializable tool results and metadata.** Return values from tools and values stored in session metadata must be JSON-friendly. Across Gemini, OpenAI-compatible and Anthropic engines, `datetime`/`date`/`time` become ISO-8601 strings and Pydantic models use `model_dump(mode="json")`. SQLite metadata persistence is strict: unsupported objects raise `JsonCodecError` instead of being stored as strings. Tool wire encoding may still coerce remaining leaf values with `str(...)`.
+**JSON-serializable tool results and metadata.** Return values from tools and values stored in session metadata must be JSON-friendly. Across Gemini, OpenAI-compatible and Anthropic engines, `datetime`/`date`/`time` become ISO-8601 strings and Pydantic models use `model_dump(mode="json")`. SQLite metadata persistence is strict: unsupported objects raise `JsonCodecError` instead of being stored as strings. Tool wire encoding may still coerce remaining leaf values with `str(...)`. A tool result that still cannot be encoded, such as one with a circular reference or a non-string dict key, becomes an error `ToolResult` with the turn's `trace_id`, like other tool failures, and the turn continues; the raw value is neither logged nor sent to the model.
 
 * **Primitives:** `str`, `int`, `float`, `bool`
 * **Containers:** `list[T]`, `tuple[T, ...]`, `set[T]`, `frozenset[T]`, `Sequence[T]` (mapped to `ARRAY` with `items` schema), `dict[K, V]`, `Mapping[K, V]` (mapped to `OBJECT`)

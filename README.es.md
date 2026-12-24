@@ -652,7 +652,7 @@ if __name__ == "__main__":
 
 ### Esquemas de parámetros de herramientas y `ToolSchemaError`
 
-**Resultados de herramientas y metadatos serializables en JSON.** Los valores devueltos por las herramientas y los metadatos de sesión deben ser compatibles con JSON. En los motores Gemini, OpenAI-compatible y Anthropic, `datetime`/`date`/`time` pasan a cadenas ISO-8601 y los modelos Pydantic usan `model_dump(mode="json")`. La persistencia de metadatos en SQLite es estricta: los objetos no soportados lanzan `JsonCodecError` en lugar de guardarse como cadenas. La codificación hacia el proveedor puede seguir convirtiendo hojas restantes con `str(...)`.
+**Resultados de herramientas y metadatos serializables en JSON.** Los valores devueltos por las herramientas y los metadatos de sesión deben ser compatibles con JSON. En los motores Gemini, OpenAI-compatible y Anthropic, `datetime`/`date`/`time` pasan a cadenas ISO-8601 y los modelos Pydantic usan `model_dump(mode="json")`. La persistencia de metadatos en SQLite es estricta: los objetos no soportados lanzan `JsonCodecError` en lugar de guardarse como cadenas. La codificación hacia el proveedor puede seguir convirtiendo hojas restantes con `str(...)`. Un resultado de herramienta que aun así no se puede codificar, como uno con una referencia circular o una clave de diccionario que no es cadena, se convierte en un `ToolResult` de error con el `trace_id` del turno, igual que los demás fallos de herramientas, y el turno continúa; el valor original no se registra ni se envía al modelo.
 
 
 `Tool` inspecciona las anotaciones de tipos de Python y genera esquemas compatibles con cada proveedor de forma automática:
