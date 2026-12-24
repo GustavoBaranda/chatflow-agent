@@ -245,7 +245,6 @@ async def test_crash_on_later_iteration_omits_the_whole_turn(tmp_path: Path) -> 
 async def test_handoff_is_not_durable_until_the_turn_commits(tmp_path: Path) -> None:
     db = tmp_path / "handoff.db"
     snap = tmp_path / "handoff-snap.db"
-    billing = Agent(name="Billing", instructions="Bills.")
 
     def transfer() -> Handoff:
         """Send the caller to billing."""
@@ -258,11 +257,14 @@ async def test_handoff_is_not_durable_until_the_turn_commits(tmp_path: Path) -> 
         assert captured[-1].metadata.get("routed") is True
         return "probed"
 
+    # Billing runs the probe in its own response: calls after a handoff in the same
+    # response are skipped (#313).
+    billing = Agent(name="Billing", instructions="Bills.", tools=[probe])
     triage = Agent(
         name="Triage",
         instructions="Route.",
         handoffs=[billing],
-        tools=[transfer, probe],
+        tools=[transfer],
     )
     with SQLiteSessionStore(db) as store:
         captured: list[SQLiteSessionContext] = []
@@ -273,12 +275,8 @@ async def test_handoff_is_not_durable_until_the_turn_commits(tmp_path: Path) -> 
             engine=_ScriptEngine(
                 [
                     EngineTurnResult(text="ready"),
-                    EngineTurnResult(
-                        tool_calls=[
-                            ToolCall(id="h1", name="transfer", args={}),
-                            ToolCall(id="p1", name="probe", args={}),
-                        ]
-                    ),
+                    EngineTurnResult(tool_calls=[ToolCall(id="h1", name="transfer", args={})]),
+                    EngineTurnResult(tool_calls=[ToolCall(id="p1", name="probe", args={})]),
                     EngineTurnResult(text="billing has it"),
                 ]
             ),

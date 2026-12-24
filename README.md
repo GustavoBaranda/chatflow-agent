@@ -648,6 +648,7 @@ if __name__ == "__main__":
 > [!NOTE]
 > * **Dynamic Instructions:** `Agent(instructions=...)` accepts either a `str` or a zero-argument callable `Callable[[], str]` evaluated before every LLM call.
 > * **Unique Agent Names:** Every distinct `Agent` instance in a swarm (or registered later via `agent.add_handoff()` / `runner.register_agent()`) must have a unique, non-empty `name`. Registering two different `Agent` instances with the same `name` raises `ValueError` immediately.
+> * **Calls after a handoff:** when one model response contains a handoff and other tool calls, the calls before the handoff run normally. After the first successful handoff, the remaining calls of that response are not run, neither with the previous agent nor with the new one. Each gets an error `ToolResult` (`is_error=True`) saying it was skipped because of the transfer, and the new agent decides what to do on its own turn. With two handoffs in one response, only the first applies.
 
 ### Tool Parameter Schemas & `ToolSchemaError`
 

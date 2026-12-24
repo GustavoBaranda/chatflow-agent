@@ -1192,6 +1192,22 @@ class Runner:
                                     },
                                 )
                             )
+                            # The rest of this response was planned by the previous agent: run
+                            # none of it, not even another handoff. Keep call/result parity and
+                            # let the new agent decide on its own turn (#313).
+                            tool_results.extend(
+                                ToolResult(
+                                    tool_call_id=skipped_call.id,
+                                    name=skipped_call.name,
+                                    content=(
+                                        "Tool skipped because the conversation was transferred "
+                                        f"to agent '{target_agent.name}' earlier in this response."
+                                    ),
+                                    is_error=True,
+                                )
+                                for skipped_call in turn_result.tool_calls[call_index + 1 :]
+                            )
+                            break
                         else:
                             tool_results.append(
                                 ToolResult(
