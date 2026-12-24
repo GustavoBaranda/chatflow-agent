@@ -22,6 +22,14 @@ class ToolCall(BaseModel):
     id: str = Field(description="Unique identifier for the tool call")
     name: str = Field(description="Name of the function to invoke")
     args: dict[str, Any] = Field(default_factory=dict, description="Arguments passed to the tool")
+    thought_signature: str | None = Field(
+        default=None,
+        repr=False,
+        description=(
+            "Opaque Gemini thought signature returned with this call; GeminiEngine sends it "
+            "back unchanged. Other engines ignore it."
+        ),
+    )
 
 
 class ToolResult(BaseModel):
