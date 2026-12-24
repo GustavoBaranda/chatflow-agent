@@ -419,7 +419,11 @@ class WhatsAppChannel(BaseChannel):
                 # background tasks of a request that raises, and the messages recorded before
                 # the failure would then never run. Meta retries the delivery and the retry
                 # skips those as duplicates (#309).
-                if runner and hasattr(runner, "session_store") and runner.session_store:
+                if (
+                    runner is not None
+                    and hasattr(runner, "session_store")
+                    and runner.session_store is not None
+                ):
                     store = runner.session_store
                     try:
                         is_new = await _run_blocking(
