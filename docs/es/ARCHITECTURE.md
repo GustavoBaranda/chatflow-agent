@@ -10,7 +10,7 @@ Este documento describe la arquitectura interna, las invariantes en tiempo de ej
 
 ## Alcance y límites
 
-`chatflow-agent` 0.5.0 garantiza un turno completo dentro de un proceso. Los puntos siguientes son límites de esta implementación. No son una lista de trabajo comprometido para una versión posterior. El README enuncia el mismo contrato en [Alcance y limitaciones](../../README.es.md#alcance-y-limitaciones). Las secciones posteriores describen los mecanismos; esta sección es el límite.
+`chatflow-agent` 0.5.1 garantiza un turno completo dentro de un proceso. Los puntos siguientes son límites de esta implementación. No son una lista de trabajo comprometido para una versión posterior. El README enuncia el mismo contrato en [Alcance y limitaciones](../../README.es.md#alcance-y-limitaciones). Las secciones posteriores describen los mecanismos; esta sección es el límite.
 
 ### Turnos completos
 

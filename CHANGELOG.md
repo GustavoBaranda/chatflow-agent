@@ -16,6 +16,24 @@ Versioning / Versionado: [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-23
+
+Fixes for the `0.5` Beta. One change can break existing code: an `Agent` with a non-Gemini `provider` or a `base_url` must now set `model` (see the first entry).
+
+### Changed
+
+- **`model` is required for non-Gemini providers and custom endpoints** ([#296](https://github.com/GustavoBaranda/chatflow-agent/issues/296)). Before, `Agent(name="A", instructions="...", provider="openai")` without `model` sent `gemini-2.5-flash` to OpenAI, and the same happened with every non-Gemini provider and with a `base_url`, so the request failed at the provider. `Agent(...)` now raises `ConfigurationError` when it is created, naming the provider or the endpoint (without credentials). To fix it, pass the model, for example `Agent(name="Support", instructions="...", provider="openai", model="gpt-5.4-mini")`, or `Agent(..., base_url="http://localhost:8000/v1", model="<model served there>")`. An agent without `provider` and `base_url`, or with `provider="gemini"` or `"google"`, still uses the default Gemini model, and an explicit `model` is always used as given. The `model` parameter keeps its position. The unused `default_model` keys were removed from `PROVIDER_PRESETS`.
+- **The default Gemini model is `gemini-3.5-flash-lite`** ([#304](https://github.com/GustavoBaranda/chatflow-agent/issues/304)). Google shut down `gemini-2.5-flash` on December 1, 2026 and routes its requests to `gemini-3.5-flash-lite`. The README, `docs/`, the examples, and the bug report template now use `gemini-3.5-flash-lite`, `gpt-5.4-mini` (`gpt-4o-mini` shuts down on January 14, 2027), `claude-sonnet-4-6`, and `grok-4.7`.
+- **`WhatsAppChannel` defaults to Graph API `v26.0`** ([#297](https://github.com/GustavoBaranda/chatflow-agent/issues/297)). Meta retires `v21.0` on January 21, 2027 and then serves calls made with it using the oldest version still available. Pass `api_version` to pin another version, for example `WhatsAppChannel(..., api_version="v27.0")`.
+
+### Documentation
+
+- **Tools with reasoning models.** The README explains that `OpenAIEngine` cannot send `reasoning_effort` yet, so GPT-5.6 and GPT-6 tools fail on Chat Completions ([#302](https://github.com/GustavoBaranda/chatflow-agent/issues/302)), and that `AnthropicEngine` does not keep Claude's thinking blocks between tool calls ([#303](https://github.com/GustavoBaranda/chatflow-agent/issues/303)). It lists the models recommended for tools today.
+
+### Known issues
+
+- `Agent(engine=OpenAIEngine(...))` or `Runner(engine=...)` with an `OpenAIEngine` or `AnthropicEngine` and an agent without `model` still sends the default Gemini model ([#301](https://github.com/GustavoBaranda/chatflow-agent/issues/301)). Pass `model` explicitly.
+
 ## [0.5.0] - 2026-12-21
 
 First Beta release. The package classifier is now `Development Status :: 4 - Beta`. This release contains breaking changes: read the [0.5 migration guide](docs/MIGRATION_0.5.md) before upgrading from `0.4.x`.
@@ -354,6 +372,24 @@ If you are upgrading from v0.2.0:
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-23
+
+Correcciones para la Beta `0.5`. Un cambio puede afectar código existente: un `Agent` con un `provider` que no sea Gemini o con un `base_url` ahora tiene que indicar `model` (consulta la primera entrada).
+
+### Cambiado
+
+- **`model` es obligatorio para proveedores que no sean Gemini y para endpoints personalizados** ([#296](https://github.com/GustavoBaranda/chatflow-agent/issues/296)). Antes, `Agent(name="A", instructions="...", provider="openai")` sin `model` enviaba `gemini-2.5-flash` a OpenAI, y lo mismo pasaba con todos los proveedores que no son Gemini y con un `base_url`, así que la petición fallaba en el proveedor. Ahora `Agent(...)` lanza `ConfigurationError` al crearse e indica el proveedor o el endpoint (sin credenciales). Para corregirlo, indica el modelo, por ejemplo `Agent(name="Soporte", instructions="...", provider="openai", model="gpt-5.4-mini")`, o `Agent(..., base_url="http://localhost:8000/v1", model="<modelo que sirve ese endpoint>")`. Un agente sin `provider` ni `base_url`, o con `provider="gemini"` o `"google"`, sigue usando el modelo de Gemini por defecto, y un `model` explícito siempre se usa tal cual. El parámetro `model` conserva su posición. Se eliminaron de `PROVIDER_PRESETS` las claves `default_model`, que no se usaban.
+- **El modelo de Gemini por defecto es `gemini-3.5-flash-lite`** ([#304](https://github.com/GustavoBaranda/chatflow-agent/issues/304)). Google apagó `gemini-2.5-flash` el 1 de diciembre de 2026 y redirige sus peticiones a `gemini-3.5-flash-lite`. El README, `docs/`, los ejemplos y la plantilla de reporte de errores ahora usan `gemini-3.5-flash-lite`, `gpt-5.4-mini` (`gpt-4o-mini` se apaga el 14 de enero de 2027), `claude-sonnet-4-6` y `grok-4.7`.
+- **`WhatsAppChannel` usa la Graph API `v26.0` por defecto** ([#297](https://github.com/GustavoBaranda/chatflow-agent/issues/297)). Meta retira `v21.0` el 21 de enero de 2027 y desde entonces atiende las llamadas hechas con ella usando la versión más antigua que siga disponible. Indica `api_version` para fijar otra versión, por ejemplo `WhatsAppChannel(..., api_version="v27.0")`.
+
+### Documentación
+
+- **Tools con modelos de razonamiento.** El README explica que `OpenAIEngine` todavía no puede enviar `reasoning_effort`, por lo que las tools de GPT-5.6 y GPT-6 fallan en Chat Completions ([#302](https://github.com/GustavoBaranda/chatflow-agent/issues/302)), y que `AnthropicEngine` no conserva los bloques de thinking de Claude entre llamadas a tools ([#303](https://github.com/GustavoBaranda/chatflow-agent/issues/303)). También indica qué modelos se recomiendan hoy para usar tools.
+
+### Problemas conocidos
+
+- `Agent(engine=OpenAIEngine(...))` o `Runner(engine=...)` con un `OpenAIEngine` o un `AnthropicEngine` y un agente sin `model` siguen enviando el modelo de Gemini por defecto ([#301](https://github.com/GustavoBaranda/chatflow-agent/issues/301)). Indica `model` explícitamente.
+
 ## [0.5.0] - 2026-12-21
 
 Primera versión Beta. El clasificador del paquete ahora es `Development Status :: 4 - Beta`. Esta versión contiene cambios incompatibles: lee la [guía de migración a 0.5](docs/es/MIGRATION_0.5.md) antes de actualizar desde `0.4.x`.
@@ -686,7 +722,8 @@ Si ya instalaste o integraste la versión v0.2.0:
 2. **Actualizá el parseo de respuesta del Webhook:** Si tenías clientes o scripts esperando el campo sincrónico `reply` en el JSON de respuesta de POST `/webhook`, actualizalos para esperar `{"status": "success", "messages_queued": N}`.
 3. **Reducí el valor de `max_turns`:** Si tu configuración anterior inflaba `max_turns` para contar mensajes sueltos (por ejemplo, `max_turns=40` para retener unos ~10 turnos reales), reducilo al número real de turnos deseados (por ejemplo, bajalo a `max_turns=10`). Mantener el número anterior retendrá aproximadamente 4 veces más contexto que antes.
 
-[Unreleased]: https://github.com/GustavoBaranda/chatflow-agent/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/GustavoBaranda/chatflow-agent/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/GustavoBaranda/chatflow-agent/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/GustavoBaranda/chatflow-agent/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/GustavoBaranda/chatflow-agent/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/GustavoBaranda/chatflow-agent/compare/v0.4.0rc3...v0.4.0
