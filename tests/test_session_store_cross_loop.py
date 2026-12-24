@@ -302,14 +302,20 @@ def test_sqlite_threads_still_overlap(tmp_path: Path) -> None:
     assert results["A"] == "re:A"
 
 
-async def _contend(runner: Runner, store: SessionStore, engine: HoldEngine, first: str, second: str) -> int:
-    """Two tasks on this loop share one lock. Return that lock's id while the second waits."""
+async def _contend(
+    runner: Runner, store: SessionStore, engine: HoldEngine, first: str, second: str
+) -> asyncio.Lock:
+    """Two tasks on this loop share one lock. Return that lock, seen while the second waits.
+
+    The lock object is returned, not its id(): the session drops its lock after the turn,
+    and once freed its address, and so its id(), can be reused by the next loop's lock.
+    """
     gate = engine.arm(first)
     leading = asyncio.create_task(runner.run_async("s1", first))
     assert await asyncio.to_thread(engine.started[first].wait, SAFETY)
     following = asyncio.create_task(runner.run_async("s1", second))
     loop = asyncio.get_running_loop()
-    lock_id = 0
+    seen: asyncio.Lock | None = None
     for _ in range(200):
         session = store.get("s1")
         lock = None if session is None else session._lock
@@ -320,7 +326,7 @@ async def _contend(runner: Runner, store: SessionStore, engine: HoldEngine, firs
             and getattr(lock, "_loop", None) is loop
             and waiters
         ):
-            lock_id = id(lock)
+            seen = lock
             break
         await asyncio.sleep(0)
     else:
@@ -335,19 +341,20 @@ async def _contend(runner: Runner, store: SessionStore, engine: HoldEngine, firs
     assert session is not None
     assert session._lock is None
     assert store._turn_loops == {}
-    return lock_id
+    assert seen is not None
+    return seen
 
 
 def test_sequential_loops_each_contend_on_a_fresh_lock() -> None:
     store = SessionStore()
     engine = HoldEngine()
     runner = _runner(store, engine)
-    lock_ids: list[int] = []
+    locks: list[asyncio.Lock] = []
     errors: list[BaseException] = []
 
     def run_pair(labels: tuple[str, str]) -> None:
         async def main() -> None:
-            lock_ids.append(await _contend(runner, store, engine, labels[0], labels[1]))
+            locks.append(await _contend(runner, store, engine, labels[0], labels[1]))
 
         try:
             asyncio.run(main())
@@ -372,7 +379,8 @@ def test_sequential_loops_each_contend_on_a_fresh_lock() -> None:
     assert errors == []
     assert not first.is_alive()
     assert not second.is_alive()
-    assert lock_ids[0] != lock_ids[1]
+    # Both locks stay referenced here, so identity cannot be confused by address reuse.
+    assert locks[0] is not locks[1]
     assert engine.calls == ["A1", "A2", "B1", "B2"]
     assert _contents(store) == ["A1", "re:A1", "A2", "re:A2", "B1", "re:B1", "B2", "re:B2"]
     assert store._turn_loops == {}
