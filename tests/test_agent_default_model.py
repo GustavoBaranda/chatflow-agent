@@ -125,3 +125,9 @@ def test_sqlite_placeholder_agent_uses_default_model(tmp_path: Path) -> None:
         assert session is not None
         assert session.active_agent.name == "Stored"
         assert session.active_agent.model == DEFAULT_GEMINI_MODEL
+
+
+def test_default_gemini_model_is_a_current_model() -> None:
+    # gemini-2.5-flash was shut down on 2026-12-01 (#304).
+    assert DEFAULT_GEMINI_MODEL == "gemini-3.5-flash-lite"
+    assert Agent(name="A", instructions="x").model == "gemini-3.5-flash-lite"

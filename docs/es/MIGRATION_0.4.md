@@ -75,7 +75,7 @@ agent = Agent(
     name="Assistant",
     instructions="You are a helpful assistant.",
     provider="gemini",
-    model="gemini-2.5-flash",
+    model="gemini-3.5-flash-lite",
 )
 ```
 
@@ -89,7 +89,7 @@ agent = Agent(
     name="Assistant",
     instructions="You are a helpful assistant.",
     provider="gemini",
-    model="gemini-2.5-flash",
+    model="gemini-3.5-flash-lite",
     api_key="AIzaSyYourGeminiKey",
 )
 

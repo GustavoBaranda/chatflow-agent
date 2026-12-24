@@ -114,19 +114,19 @@ from chatflow_agent import Agent, Runner
 # 1. Define specialist agents
 tech_agent = Agent(
     name="TechSupport",
-    model="gemini-2.5-flash",
+    model="gemini-3.5-flash-lite",
     instructions="Help customers troubleshoot technical issues.",
 )
 billing_agent = Agent(
     name="Billing",
-    model="gemini-2.5-flash",
+    model="gemini-3.5-flash-lite",
     instructions="Help customers with invoices, subscriptions, and payments.",
 )
 
 # 2. Frontline agent with autonomous peer handoffs
 receptionist = Agent(
     name="Receptionist",
-    model="gemini-2.5-flash",
+    model="gemini-3.5-flash-lite",
     instructions="Greet the customer and transfer them to TechSupport or Billing.",
     handoffs=[tech_agent, billing_agent],
 )
@@ -154,7 +154,7 @@ from chatflow_agent import Agent, Runner
 
 agent = Agent(
     name="Assistant",
-    model="gemini-2.5-flash",
+    model="gemini-3.5-flash-lite",
     instructions="Answer concisely.",
 )
 
@@ -401,7 +401,7 @@ runner = Runner(starting_agent=my_agent, api_key="AIzaSyYourGeminiKey")
 grok_agent = Agent(
     name="GrokSpecialist",
     provider="grok",
-    model="grok-2-latest",
+    model="grok-4.7",
     api_key="xai-your-key-here",
     instructions="You are a research specialist.",
 )
@@ -441,14 +441,21 @@ load_dotenv()
 
 | Provider | Engine | Environment Variable | `Agent` Configuration |
 | :--- | :--- | :--- | :--- |
-| **Google Gemini** | `GeminiEngine` | `GEMINI_API_KEY` | `model="gemini-2.5-flash"` |
-| **OpenAI** | `OpenAIEngine` | `OPENAI_API_KEY` | `provider="openai"`, `model="gpt-4o-mini"` |
-| **Anthropic Claude** | `AnthropicEngine` | `ANTHROPIC_API_KEY` | `provider="anthropic"`, `model="claude-3-5-sonnet-latest"` |
-| **xAI Grok** | `OpenAIEngine` | `XAI_API_KEY` | `provider="grok"`, `model="grok-2-latest"` |
+| **Google Gemini** | `GeminiEngine` | `GEMINI_API_KEY` | `model="gemini-3.5-flash-lite"` |
+| **OpenAI** | `OpenAIEngine` | `OPENAI_API_KEY` | `provider="openai"`, `model="gpt-5.4-mini"` |
+| **Anthropic Claude** | `AnthropicEngine` | `ANTHROPIC_API_KEY` | `provider="anthropic"`, `model="claude-sonnet-4-6"` |
+| **xAI Grok** | `OpenAIEngine` | `XAI_API_KEY` | `provider="grok"`, `model="grok-4.7"` |
 | **DeepSeek** | `OpenAIEngine` | `DEEPSEEK_API_KEY` | `provider="deepseek"`, `model="deepseek-chat"` |
 | **Groq** | `OpenAIEngine` | `GROQ_API_KEY` | `provider="groq"`, `model="llama-3.3-70b-versatile"` |
 | **Ollama (Local)** | `OpenAIEngine` | *None required* | `provider="ollama"`, `model="gemma2:9b"` |
 | **vLLM / Local Server** | `OpenAIEngine` | *None on `localhost`* | `base_url="http://localhost:8000/v1"`, `model="..."` |
+
+> [!NOTE]
+> **Tools with reasoning models.** Tool calls, including handoffs, work with the models in the table above. Two current limitations affect models that reason by default:
+> * `OpenAIEngine` uses Chat Completions and cannot send `reasoning_effort` yet. GPT-5.6 and GPT-6 models reason by default, and Chat Completions rejects their tools unless `reasoning_effort="none"` ([#302](https://github.com/GustavoBaranda/chatflow-agent/issues/302)). `gpt-5.4-mini` does not reason by default and works.
+> * `AnthropicEngine` does not keep Claude's thinking blocks between tool calls ([#303](https://github.com/GustavoBaranda/chatflow-agent/issues/303)). With models that think by default, such as Claude Sonnet 5.5 and 5.6, the reasoning is lost between calls, and the API can answer HTTP 400. `claude-sonnet-4-6` runs without thinking unless a request enables it.
+>
+> Recommended today for tools: `gemini-3.5-flash-lite`, `gpt-5.4-mini`, `claude-sonnet-4-6`, and `grok-4.7`.
 
 * **Built-in HTTPX Engines:** All engines (`GeminiEngine`, `OpenAIEngine`, and `AnthropicEngine`) are included out of the box with `pip install chatflow-agent`—no extra provider SDKs required.
 * **Additional Environment Variables:** `GeminiEngine` also accepts `GOOGLE_API_KEY` as a fallback and `GOOGLE_GEMINI_BASE_URL` for custom endpoints. `Ollama` optionally reads `OLLAMA_API_KEY`, and any `OpenAIEngine` preset honors `<PROVIDER>_BASE_URL` (e.g., `OPENAI_BASE_URL`, `OLLAMA_BASE_URL`).
@@ -509,7 +516,7 @@ from chatflow_agent import Agent, Runner
 
 support_agent = Agent(
     name="SupportBot",
-    model="gemini-2.5-flash",  # Or provider="openai", model="gpt-4o-mini"
+    model="gemini-3.5-flash-lite",  # Or provider="openai", model="gpt-5.4-mini"
     instructions="You are a helpful customer support agent for a retail store.",
 )
 
@@ -583,7 +590,7 @@ from chatflow_agent import Agent, Handoff, Runner
 
 tech_agent = Agent(
     name="TechSupport",
-    model="gemini-2.5-flash",
+    model="gemini-3.5-flash-lite",
     instructions="You diagnose hardware and software issues.",
 )
 
@@ -594,13 +601,13 @@ def run_diagnostics(device_id: str) -> str:
 
 billing_agent = Agent(
     name="Billing",
-    model="gemini-2.5-flash",
+    model="gemini-3.5-flash-lite",
     instructions="You handle invoices, subscriptions, and refund requests.",
 )
 
 concierge = Agent(
     name="Reception",
-    model="gemini-2.5-flash",
+    model="gemini-3.5-flash-lite",
     instructions="Greet customers and transfer to TechSupport or Billing as required.",
     handoffs=[tech_agent, billing_agent],
 )

@@ -128,9 +128,9 @@ body:
       label: "AI Provider / Proveedor de IA"
       description: "Which provider was active when the bug occurred? / ¿Qué proveedor estaba activo al ocurrir el error?"
       options:
-        - "Google Gemini (gemini-2.5-flash, gemini-1.5-pro, etc.)"
-        - "OpenAI (gpt-4o, gpt-4o-mini, etc.)"
-        - "Anthropic Claude (claude-3-5-sonnet, etc.)"
+        - "Google Gemini (gemini-3.5-flash-lite, gemini-1.5-pro, etc.)"
+        - "OpenAI (gpt-4o, gpt-5.4-mini, etc.)"
+        - "Anthropic Claude (claude-sonnet-4-6, etc.)"
         - "Ollama / Local (gemma2, llama3, etc.)"
         - "xAI Grok"
         - "DeepSeek / Groq / vLLM / Other OpenAI-compatible"

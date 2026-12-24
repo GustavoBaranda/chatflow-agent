@@ -114,19 +114,19 @@ from chatflow_agent import Agent, Runner
 # 1. Definir agentes especialistas
 tech_agent = Agent(
     name="TechSupport",
-    model="gemini-2.5-flash",
+    model="gemini-3.5-flash-lite",
     instructions="Ayuda a los clientes a resolver problemas técnicos.",
 )
 billing_agent = Agent(
     name="Billing",
-    model="gemini-2.5-flash",
+    model="gemini-3.5-flash-lite",
     instructions="Ayuda a los clientes con facturas, suscripciones y pagos.",
 )
 
 # 2. Agente recepcionista con handoffs autónomos entre pares
 receptionist = Agent(
     name="Receptionist",
-    model="gemini-2.5-flash",
+    model="gemini-3.5-flash-lite",
     instructions="Saluda cordialmente al cliente y derívalo a TechSupport o Billing según su consulta.",
     handoffs=[tech_agent, billing_agent],
 )
@@ -154,7 +154,7 @@ from chatflow_agent import Agent, Runner
 
 agent = Agent(
     name="Asistente",
-    model="gemini-2.5-flash",
+    model="gemini-3.5-flash-lite",
     instructions="Responde de forma concisa.",
 )
 
@@ -401,7 +401,7 @@ runner = Runner(starting_agent=mi_agente, api_key="AIzaSyTuClaveDeGemini")
 agente_grok = Agent(
     name="GrokSpecialist",
     provider="grok",
-    model="grok-2-latest",
+    model="grok-4.7",
     api_key="xai-tu-clave-aqui",
     instructions="Eres un especialista en análisis de datos.",
 )
@@ -441,14 +441,21 @@ load_dotenv()
 
 | Proveedor | Motor | Variable de Entorno | Configuración en `Agent` |
 | :--- | :--- | :--- | :--- |
-| **Google Gemini** | `GeminiEngine` | `GEMINI_API_KEY` | `model="gemini-2.5-flash"` |
-| **OpenAI** | `OpenAIEngine` | `OPENAI_API_KEY` | `provider="openai"`, `model="gpt-4o-mini"` |
-| **Anthropic Claude** | `AnthropicEngine` | `ANTHROPIC_API_KEY` | `provider="anthropic"`, `model="claude-3-5-sonnet-latest"` |
-| **xAI Grok** | `OpenAIEngine` | `XAI_API_KEY` | `provider="grok"`, `model="grok-2-latest"` |
+| **Google Gemini** | `GeminiEngine` | `GEMINI_API_KEY` | `model="gemini-3.5-flash-lite"` |
+| **OpenAI** | `OpenAIEngine` | `OPENAI_API_KEY` | `provider="openai"`, `model="gpt-5.4-mini"` |
+| **Anthropic Claude** | `AnthropicEngine` | `ANTHROPIC_API_KEY` | `provider="anthropic"`, `model="claude-sonnet-4-6"` |
+| **xAI Grok** | `OpenAIEngine` | `XAI_API_KEY` | `provider="grok"`, `model="grok-4.7"` |
 | **DeepSeek** | `OpenAIEngine` | `DEEPSEEK_API_KEY` | `provider="deepseek"`, `model="deepseek-chat"` |
 | **Groq** | `OpenAIEngine` | `GROQ_API_KEY` | `provider="groq"`, `model="llama-3.3-70b-versatile"` |
 | **Ollama (Local)** | `OpenAIEngine` | *No requiere clave* | `provider="ollama"`, `model="gemma2:9b"` |
 | **vLLM / Servidor Local** | `OpenAIEngine` | *No requiere en `localhost`* | `base_url="http://localhost:8000/v1"`, `model="..."` |
+
+> [!NOTE]
+> **Tools con modelos de razonamiento.** Las llamadas a tools, incluidas las transferencias, funcionan con los modelos de la tabla anterior. Dos limitaciones actuales afectan a los modelos que razonan por defecto:
+> * `OpenAIEngine` usa Chat Completions y todavía no puede enviar `reasoning_effort`. Los modelos GPT-5.6 y GPT-6 razonan por defecto, y Chat Completions rechaza sus tools salvo con `reasoning_effort="none"` ([#302](https://github.com/GustavoBaranda/chatflow-agent/issues/302)). `gpt-5.4-mini` no razona por defecto y funciona.
+> * `AnthropicEngine` no conserva los bloques de thinking de Claude entre llamadas a tools ([#303](https://github.com/GustavoBaranda/chatflow-agent/issues/303)). Con los modelos que piensan por defecto, como Claude Sonnet 5.5 y 5.6, el razonamiento se pierde entre llamadas y la API puede responder HTTP 400. `claude-sonnet-4-6` se ejecuta sin thinking salvo que una petición lo active.
+>
+> Recomendados hoy para usar tools: `gemini-3.5-flash-lite`, `gpt-5.4-mini`, `claude-sonnet-4-6` y `grok-4.7`.
 
 * **Motores HTTPX integrados:** Todos los motores (`GeminiEngine`, `OpenAIEngine` y `AnthropicEngine`) vienen incluidos de serie con `pip install chatflow-agent`, sin necesidad de instalar SDKs adicionales por proveedor.
 * **Variables de entorno adicionales:** `GeminiEngine` también acepta `GOOGLE_API_KEY` como alternativa y `GOOGLE_GEMINI_BASE_URL` para endpoints personalizados. `Ollama` lee opcionalmente `OLLAMA_API_KEY`, y cualquier preset de `OpenAIEngine` respeta `<PROVEEDOR>_BASE_URL` (por ejemplo, `OPENAI_BASE_URL`, `OLLAMA_BASE_URL`).
@@ -509,7 +516,7 @@ from chatflow_agent import Agent, Runner
 
 agente_soporte = Agent(
     name="SoporteTienda",
-    model="gemini-2.5-flash",  # O provider="openai", model="gpt-4o-mini"
+    model="gemini-3.5-flash-lite",  # O provider="openai", model="gpt-5.4-mini"
     instructions="Eres un asistente cordial de atención al cliente para una tienda online.",
 )
 
@@ -583,7 +590,7 @@ from chatflow_agent import Agent, Handoff, Runner
 
 agente_tecnico = Agent(
     name="SoporteTecnico",
-    model="gemini-2.5-flash",
+    model="gemini-3.5-flash-lite",
     instructions="Diagnosticas problemas de hardware y software.",
 )
 
@@ -594,13 +601,13 @@ def diagnosticar_dispositivo(dispositivo_id: str) -> str:
 
 agente_facturacion = Agent(
     name="Facturacion",
-    model="gemini-2.5-flash",
+    model="gemini-3.5-flash-lite",
     instructions="Gestionas facturas, suscripciones y solicitudes de reembolso.",
 )
 
 recepcionista = Agent(
     name="Recepcion",
-    model="gemini-2.5-flash",
+    model="gemini-3.5-flash-lite",
     instructions="Saluda al cliente y transfiere a SoporteTecnico o Facturacion según corresponda.",
     handoffs=[agente_tecnico, agente_facturacion],
 )

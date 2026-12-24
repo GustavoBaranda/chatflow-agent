@@ -51,7 +51,7 @@ _API_BASE_URL = f"https://generativelanguage.googleapis.com/{_API_VERSION}"
 _RETRIABLE_STATUS_CODES = frozenset({429, 500, 502, 503, 504})
 # The key travels in an HTTP header (or the URL), so only visible ASCII characters are valid.
 _API_KEY_PATTERN = re.compile(r"[\x21-\x7e]+")
-# A model ID such as "gemini-2.5-flash"; "models/" or "tunedModels/" may precede it.
+# A model ID such as "gemini-3.5-flash-lite"; "models/" or "tunedModels/" may precede it.
 _MODEL_ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 # Stateless fallback IDs synthesized when Gemini omits functionCall.id (34 chars: <= 40 for
 # OpenAI, [a-zA-Z0-9_-]+ for Anthropic, and distinct from OpenAI's call_* prefix).
@@ -138,7 +138,7 @@ def _model_path(model: str) -> str:
         collection, model_id = "models", model.removeprefix("models/")
     if ".." in model_id or not _MODEL_ID_PATTERN.fullmatch(model_id):
         raise ProviderError(
-            f"Invalid Gemini model name {model!r}: expected an ID such as 'gemini-2.5-flash', "
+            f"Invalid Gemini model name {model!r}: expected an ID such as 'gemini-3.5-flash-lite', "
             "optionally prefixed with 'models/' or 'tunedModels/'."
         )
     return f"{collection}/{model_id}"

@@ -15,7 +15,7 @@ from chatflow_agent.types import Handoff
 
 # Model used when an Agent targets Gemini (no provider and no base_url, or a Gemini
 # provider) and omits ``model``. Other providers and custom endpoints require ``model``.
-DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
 
 _MAX_TOOL_NAME_LEN = 60
 _HANDOFF_PREFIX = "transfer_to_"

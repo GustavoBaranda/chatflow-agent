@@ -136,7 +136,7 @@ def _legacy_get(store: SQLiteSessionStore, session_id: str) -> SessionContext | 
     if store._agent_resolver:
         active_agent = store._agent_resolver(agent_name)
     if active_agent is None:
-        active_agent = Agent(name=agent_name, instructions="", model="gemini-2.5-flash")
+        active_agent = Agent(name=agent_name, instructions="", model="gemini-3.5-flash-lite")
     return _legacy_get_or_create(store, session_id, default_agent=active_agent)
 
 
