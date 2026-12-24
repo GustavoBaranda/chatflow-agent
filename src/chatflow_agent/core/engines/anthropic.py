@@ -54,6 +54,14 @@ ANTHROPIC_BASE_URL = "https://api.anthropic.com/v1"
 # The format Anthropic's API reference gives for tool_use.id and tool_result.tool_use_id.
 _TOOL_USE_ID = re.compile(r"[a-zA-Z0-9_-]+")
 
+# stop_reason values (#310). A truncated response keeps its text but never runs its tool
+# calls; a refused or schema-failed response is discarded. Other values are logged.
+_NORMAL_STOP_REASONS = frozenset({"end_turn", "stop_sequence", "tool_use"})
+_TRUNCATED_STOP_REASONS = frozenset({"max_tokens", "model_context_window_exceeded"})
+_DISCARDED_STOP_REASONS = frozenset({"refusal", "schema_enforcement_failed"})
+# stop_details.category is an open set of short identifiers such as "cyber" or "bio".
+_REFUSAL_CATEGORY = re.compile(r"[a-z0-9_]{1,40}")
+
 
 def _tool_use_id(call_id: str) -> str:
     """The history's tool-call ID, unless Anthropic would reject it (e.g. one from another provider)."""
@@ -355,12 +363,6 @@ class AnthropicEngine(BaseEngine):
             raise ProviderError("Anthropic returned a malformed response: 'content' is not a list")
 
         stop_reason = data.get("stop_reason")
-        if stop_reason == "max_tokens":
-            logger.warning(
-                "Anthropic response stopped because max_tokens=%s was reached; "
-                "output may be truncated.",
-                self.max_tokens,
-            )
 
         text_chunks: list[str] = []
         extracted_calls: list[ToolCall] = []
@@ -397,12 +399,84 @@ class AnthropicEngine(BaseEngine):
                     )
                 extracted_calls.append(ToolCall(id=tool_id, name=tool_name, args=tool_input))
 
+        self._check_stop_reason(
+            stop_reason, data, has_text=any(text_chunks), has_tool_calls=bool(extracted_calls)
+        )
+
         return EngineTurnResult(
             text="".join(text_chunks) if text_chunks else None,
             tool_calls=extracted_calls,
             raw_response=data,
             usage=_extract_usage(data),
         )
+
+    def _check_stop_reason(
+        self,
+        stop_reason: object,
+        data: dict[str, Any],
+        *,
+        has_text: bool,
+        has_tool_calls: bool,
+    ) -> None:
+        """Raise or warn according to ``stop_reason`` (#310); messages carry no content."""
+        if stop_reason is None:
+            return
+        if not isinstance(stop_reason, str):
+            logger.warning(
+                "Anthropic returned a non-string stop_reason (%s); using the response as returned.",
+                type(stop_reason).__name__,
+            )
+            return
+        if stop_reason in _NORMAL_STOP_REASONS:
+            return
+        if stop_reason in _DISCARDED_STOP_REASONS:
+            detail = f"stop_reason={stop_reason}"
+            if stop_reason == "refusal":
+                category = _refusal_category(data)
+                if category is not None:
+                    detail += f", category={category}"
+            raise ProviderError(
+                f"Anthropic did not return a usable response ({detail}); "
+                "the response was discarded."
+            )
+        if stop_reason in _TRUNCATED_STOP_REASONS:
+            if has_tool_calls:
+                raise ProviderError(
+                    f"Anthropic response was cut off (stop_reason={stop_reason}) while "
+                    "requesting tool calls; no tool was run."
+                )
+            if not has_text:
+                raise ProviderError(
+                    f"Anthropic response was cut off (stop_reason={stop_reason}) with no content."
+                )
+            if stop_reason == "max_tokens":
+                logger.warning(
+                    "Anthropic response stopped because max_tokens=%s was reached; "
+                    "output may be truncated.",
+                    self.max_tokens,
+                )
+            else:
+                logger.warning(
+                    "Anthropic response stopped because the model's context window was "
+                    "exceeded (stop_reason=model_context_window_exceeded); output may be "
+                    "truncated."
+                )
+            return
+        logger.warning(
+            "Anthropic returned an unhandled stop_reason=%r; using the response as returned.",
+            stop_reason[:60],
+        )
+
+
+def _refusal_category(data: dict[str, Any]) -> str | None:
+    """The refusal category when it is a short identifier; never the explanation."""
+    details = data.get("stop_details")
+    if not isinstance(details, dict):
+        return None
+    category = details.get("category")
+    if isinstance(category, str) and _REFUSAL_CATEGORY.fullmatch(category):
+        return category
+    return None
 
 
 def _extract_usage(data: dict[str, Any]) -> TurnUsage | None:

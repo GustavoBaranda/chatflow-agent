@@ -481,6 +481,14 @@ These limits apply to one HTTP attempt. They are separate from a turn limit. The
 
 In short: `timeout` is `httpx`'s per-operation limit, `attempt_timeout_seconds` bounds a single HTTP attempt in total (without including backoff or retries), and `Runner.run_async(..., turn_timeout=...)` / `Runner.run(..., *, turn_timeout=...)` bounds the turn's async work across attempts, backoff, tools, and handoffs.
 
+### Truncated and refused responses
+
+The engines read why a response ended before it becomes a turn. Errors and logs name the provider and the reason, never conversation content.
+
+* **`AnthropicEngine` reads `stop_reason`.** `max_tokens` and `model_context_window_exceeded` mean the response was cut off. If it contains tool calls, the engine raises `ProviderError` and no tool runs. If it has no text, it raises `ProviderError` instead of returning an empty reply. Truncated text without tool calls is kept and logged at `WARNING`. `refusal` and `schema_enforcement_failed` raise `ProviderError` and the response is discarded; for `refusal` the message includes `stop_details.category` when it is a short identifier such as `cyber`, never the explanation. `end_turn`, `stop_sequence`, `tool_use`, and a missing `stop_reason` are unchanged. Any other value, such as `pause_turn`, is logged at `WARNING` and the response is used as returned.
+
+A `ProviderError` raised during a turn rolls the turn back. `TelegramChannel` and `WhatsAppChannel` then send `fallback_message`; `CLIChannel` prints the error.
+
 ### Engine Resolution Precedence (`resolve_engine`)
 
 When executing a turn for an `Agent`, the `Runner` resolves the LLM engine in this exact order:

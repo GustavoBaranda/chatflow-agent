@@ -481,6 +481,14 @@ Estos límites se aplican a un intento HTTP. Son independientes del límite del 
 
 En resumen: `timeout` es el límite por operación de `httpx`, `attempt_timeout_seconds` acota en total un único intento HTTP (sin incluir backoff ni reintentos) y `Runner.run_async(..., turn_timeout=...)` / `Runner.run(..., *, turn_timeout=...)` acota el trabajo asíncrono del turno completo entre intentos, backoff, tools y handoffs.
 
+### Respuestas truncadas y rechazadas
+
+Los motores leen por qué terminó una respuesta antes de convertirla en un turno. Los errores y los logs nombran al proveedor y el motivo, nunca el contenido de la conversación.
+
+* **`AnthropicEngine` lee `stop_reason`.** `max_tokens` y `model_context_window_exceeded` indican que la respuesta quedó cortada. Si contiene llamadas a herramientas, el motor lanza `ProviderError` y ninguna herramienta se ejecuta. Si no tiene texto, lanza `ProviderError` en lugar de devolver una respuesta vacía. El texto truncado sin llamadas a herramientas se conserva y se registra con nivel `WARNING`. `refusal` y `schema_enforcement_failed` lanzan `ProviderError` y la respuesta se descarta; con `refusal`, el mensaje incluye `stop_details.category` cuando es un identificador corto como `cyber`, nunca la explicación. `end_turn`, `stop_sequence`, `tool_use` y un `stop_reason` ausente no cambian. Cualquier otro valor, como `pause_turn`, se registra con nivel `WARNING` y la respuesta se usa tal como llegó.
+
+Un `ProviderError` lanzado durante un turno revierte el turno. `TelegramChannel` y `WhatsAppChannel` envían entonces `fallback_message`; `CLIChannel` imprime el error.
+
 ### Orden de precedencia en la resolución del motor (`resolve_engine`)
 
 Al ejecutar un turno para un `Agent`, el `Runner` resuelve el motor LLM en este orden exacto:
