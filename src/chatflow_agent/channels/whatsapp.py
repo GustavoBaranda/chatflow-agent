@@ -298,6 +298,13 @@ class WhatsAppChannel(BaseChannel):
         from fastapi import BackgroundTasks, HTTPException, Query, Request, Response, status
         from fastapi.responses import JSONResponse, PlainTextResponse
 
+        def _admission_failed(detail: str, queued_count: int) -> JSONResponse:
+            """HTTP 500 that keeps the turns already queued for this delivery."""
+            return JSONResponse(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                content={"detail": detail, "messages_queued": queued_count},
+            )
+
         @self.app.get("/health")
         async def health_check() -> dict[str, str]:
             return {"status": "healthy", "channel": "whatsapp"}
@@ -408,6 +415,10 @@ class WhatsAppChannel(BaseChannel):
                 # is lost and Meta's retry (up to 7 days) will be discarded. OK with 1 worker.
                 # The ACK still waits for this write; with a file-backed SQLiteSessionStore it
                 # runs in a worker thread, so other requests and sessions keep going meanwhile.
+                # A failed write returns HTTP 500 instead of raising: FastAPI drops the
+                # background tasks of a request that raises, and the messages recorded before
+                # the failure would then never run. Meta retries the delivery and the retry
+                # skips those as duplicates (#309).
                 if runner and hasattr(runner, "session_store") and runner.session_store:
                     store = runner.session_store
                     try:
@@ -420,10 +431,20 @@ class WhatsAppChannel(BaseChannel):
                             "message deduplication.",
                             type(store).__name__,
                         )
-                        raise HTTPException(
-                            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                            detail="Message deduplication is not available",
-                        ) from None
+                        return _admission_failed(
+                            "Message deduplication is not available", queued_count
+                        )
+                    except Exception as err:
+                        # Class names only: the store's error text is not logged.
+                        logger.error(
+                            "Refusing WhatsApp admission: %s.record_processed_message raised "
+                            "%s; %d earlier message(s) of this delivery stay queued and "
+                            "Meta's retry delivers the rest.",
+                            type(store).__name__,
+                            type(err).__name__,
+                            queued_count,
+                        )
+                        return _admission_failed("Message deduplication failed", queued_count)
                     if not is_new:
                         logger.info(f"Skipping duplicate wamid: {wamid}")
                         continue

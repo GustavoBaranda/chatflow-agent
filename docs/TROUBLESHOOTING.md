@@ -105,6 +105,7 @@ SECURITY WARNING: Webhook signature verification is DISABLED (verify_signature=F
 | 413 | `Payload size exceeds maximum limit of ... bytes` / `Payload body exceeds maximum limit of ... bytes` | The body is larger than `max_body_size` (1 MiB by default). |
 | 400 | `Invalid JSON payload` / `JSON payload must be an object` | The body is not valid JSON, or is not a JSON object. |
 | 500 | `Message deduplication is not available` | The attached `BaseSessionStore` does not record message ids. `supports_message_dedup` is `False` unless the store overrides `is_message_processed()` and `record_processed_message()` and sets `supports_message_dedup = True`. Setting the flag alone still raises `MessageDedupNotSupportedError`. `SessionStore` and `SQLiteSessionStore` already record ids. The webhook does not queue the message and does not store the id, so a retry is not treated as a duplicate. |
+| 500 | `Message deduplication failed` | The store raised an error while recording a message id, for example a SQLite database locked past `busy_timeout`. That message and the later ones of the same delivery are not queued and their ids are not stored. Messages of the delivery recorded before the failure still run; `messages_queued` in the body counts them. Meta's retry processes only the missing ones. The log names the store class and the error class, not the error text. |
 
 ### Turns run but no replies are sent
 
@@ -163,7 +164,7 @@ Waiting in the queue does not consume `llm_timeout_seconds`, so a message can ta
 **Cause:** every SQLite connection waits up to 10 seconds (`busy_timeout`) for another writer, such as another process or an external tool holding a write transaction. After that, the operation fails.
 
 - In a `Runner` turn, the error propagates from `run_async()`.
-- In the WhatsApp webhook, the deduplication write fails, the request ends with HTTP 500 and nothing is recorded, so Meta's retry is processed normally.
+- In the WhatsApp webhook, the deduplication write fails and the request ends with HTTP 500 (`Message deduplication failed`). That message and the later ones of the delivery are not recorded; earlier messages of the same delivery still run, and Meta's retry processes only the missing ones.
 
 **Fix:** avoid long write transactions from other tools on the same database file. `SQLiteSessionStore` serializes turns of a session within one store and event loop; it does not coordinate several processes. Multi-process or multi-node deployments need an external store provided by the application.
 

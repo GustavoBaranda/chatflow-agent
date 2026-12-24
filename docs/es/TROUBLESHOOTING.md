@@ -105,6 +105,7 @@ SECURITY WARNING: Webhook signature verification is DISABLED (verify_signature=F
 | 413 | `Payload size exceeds maximum limit of ... bytes` / `Payload body exceeds maximum limit of ... bytes` | El cuerpo supera `max_body_size` (1 MiB por defecto). |
 | 400 | `Invalid JSON payload` / `JSON payload must be an object` | El cuerpo no es JSON válido o no es un objeto JSON. |
 | 500 | `Message deduplication is not available` | El `BaseSessionStore` asociado no registra ids de mensaje. `supports_message_dedup` vale `False` salvo que la tienda sobrescriba `is_message_processed()` y `record_processed_message()` y asigne `supports_message_dedup = True`. Poner solo el indicador sigue lanzando `MessageDedupNotSupportedError`. `SessionStore` y `SQLiteSessionStore` ya registran ids. El webhook no encola el mensaje y no guarda el id, así que un reintento no se trata como duplicado. |
+| 500 | `Message deduplication failed` | La tienda lanzó un error al registrar un id de mensaje, por ejemplo una base SQLite bloqueada más allá de `busy_timeout`. Ese mensaje y los siguientes de la misma entrega no se encolan y sus ids no se guardan. Los mensajes de la entrega registrados antes del fallo se ejecutan igual; `messages_queued` en el cuerpo los cuenta. El reintento de Meta procesa solo los que faltan. El log nombra la clase de la tienda y la clase del error, no el texto del error. |
 
 ### Los turnos se ejecutan pero no se envían respuestas
 
@@ -163,7 +164,7 @@ La espera en la cola no consume `llm_timeout_seconds`, así que un mensaje puede
 **Causa:** cada conexión SQLite espera hasta 10 segundos (`busy_timeout`) a que termine otro escritor, como otro proceso o una herramienta externa con una transacción de escritura abierta. Pasado ese tiempo, la operación falla.
 
 - En un turno del `Runner`, el error se propaga desde `run_async()`.
-- En el webhook de WhatsApp, falla la escritura de deduplicación, la solicitud termina con HTTP 500 y no se registra nada, así que el reintento de Meta se procesa con normalidad.
+- En el webhook de WhatsApp, falla la escritura de deduplicación y la solicitud termina con HTTP 500 (`Message deduplication failed`). Ese mensaje y los siguientes de la entrega no se registran; los mensajes anteriores de la misma entrega se ejecutan igual, y el reintento de Meta procesa solo los que faltan.
 
 **Solución:** evitá transacciones de escritura largas de otras herramientas sobre el mismo archivo de base de datos. `SQLiteSessionStore` serializa los turnos de una sesión dentro de un mismo almacén y bucle de eventos; no coordina varios procesos. Los despliegues con varios procesos o nodos necesitan un almacén externo provisto por la aplicación.
 
