@@ -231,7 +231,7 @@ sequenceDiagram
    - `checkpoint_agent = session.active_agent`
    - `checkpoint_metadata = copy.deepcopy(session.metadata)`
 2. **Automatic Rollback via `session.restore_history(...)`:**
-   - If an unhandled `Exception` (such as [`ProviderError`](../src/chatflow_agent/exceptions.py), [`AgentHandoffError`](../src/chatflow_agent/exceptions.py), or [`SessionDeletedError`](../src/chatflow_agent/exceptions.py)) or `asyncio.CancelledError` leaves the turn body, `_execute_turn()` catches it, calls `Runner._roll_back()`, and then re-raises it. When the configured turn timeout expires, `_within()` cancels `_execute_turn()`; that internal `CancelledError` path performs the rollback before `_within()` raises `TimeoutError` to the caller.
+   - If an unhandled `Exception` (such as [`ProviderError`](../src/chatflow_agent/exceptions.py), [`AgentHandoffError`](../src/chatflow_agent/exceptions.py), or [`SessionDeletedError`](../src/chatflow_agent/exceptions.py)), `asyncio.CancelledError`, or another `BaseException` such as `SystemExit` or `KeyboardInterrupt` raised by a tool leaves the turn body, `_execute_turn()` catches it, calls `Runner._roll_back()`, and then re-raises it. When the configured turn timeout expires, `_within()` cancels `_execute_turn()`; that internal `CancelledError` path performs the rollback before `_within()` raises `TimeoutError` to the caller. `GeneratorExit` is the only exception re-raised without a rollback, because a coroutine being closed cannot await the restore.
      ```python
      session.restore_history(
          checkpoint_history,

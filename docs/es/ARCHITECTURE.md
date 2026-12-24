@@ -231,7 +231,7 @@ sequenceDiagram
    - `checkpoint_agent = session.active_agent`
    - `checkpoint_metadata = copy.deepcopy(session.metadata)`
 2. **Reversión Automática mediante `session.restore_history(...)`:**
-   - Si una `Exception` no controlada (como [`ProviderError`](../../src/chatflow_agent/exceptions.py), [`AgentHandoffError`](../../src/chatflow_agent/exceptions.py) o [`SessionDeletedError`](../../src/chatflow_agent/exceptions.py)) o `asyncio.CancelledError` sale del cuerpo del turno, `_execute_turn()` la captura, llama a `Runner._roll_back()` y luego vuelve a lanzarla. Cuando vence el timeout configurado del turno, `_within()` cancela `_execute_turn()`; esa ruta interna de `CancelledError` realiza el rollback antes de que `_within()` lance `TimeoutError` al llamador.
+   - Si una `Exception` no controlada (como [`ProviderError`](../../src/chatflow_agent/exceptions.py), [`AgentHandoffError`](../../src/chatflow_agent/exceptions.py) o [`SessionDeletedError`](../../src/chatflow_agent/exceptions.py)), `asyncio.CancelledError` u otra `BaseException`, como `SystemExit` o `KeyboardInterrupt` lanzada por una herramienta, sale del cuerpo del turno, `_execute_turn()` la captura, llama a `Runner._roll_back()` y luego vuelve a lanzarla. Cuando vence el timeout configurado del turno, `_within()` cancela `_execute_turn()`; esa ruta interna de `CancelledError` realiza el rollback antes de que `_within()` lance `TimeoutError` al llamador. `GeneratorExit` es la única excepción que se vuelve a lanzar sin rollback, porque una corrutina que se está cerrando no puede esperar la restauración.
      ```python
      session.restore_history(
          checkpoint_history,
