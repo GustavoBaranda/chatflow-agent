@@ -921,6 +921,7 @@ if __name__ == "__main__":
 
 * **Fail-Closed HMAC Verification (`verify_signature=True` by default):** Validates `X-Hub-Signature-256` using `app_secret` on every `POST /webhook` request before parsing JSON.
 * **Payload Guards:** Enforces `max_body_size` (default 1 MB, returning HTTP 413 when exceeded or HTTP 411 when `Content-Length` is missing) and returns HTTP 400 for malformed or non-object JSON payloads.
+* **Graph API Version (`api_version="v26.0"` by default):** Outbound replies go to `https://graph.facebook.com/{api_version}/{phone_number_id}/messages`. Meta retires each Graph API version on a fixed schedule, and calls made with an expired version are served by the oldest version still available, which can change behavior without an error. Pin the version you have tested, for example `WhatsAppChannel(..., api_version="v27.0")`, and check [Meta's version schedule](https://developers.facebook.com/docs/graph-api/changelog/versions) before it expires. The default changed from `v21.0` (expires January 21, 2027) to `v26.0` in 0.5.1 ([#297](https://github.com/GustavoBaranda/chatflow-agent/issues/297)).
 * **Automatic Message Chunking & Outbound Retries:** Outbound replies exceeding 4,096 characters are split cleanly with `split_message()`, and transient network/rate-limit delivery errors are retried with exponential backoff (`max_outbound_retries=3`).
 
 > **Testing locally?** Use a tunnel like [ngrok](https://ngrok.com) (`ngrok http 8000`) or Cloudflare Tunnels to provide Meta with a public HTTPS URL (`https://your-domain.ngrok-free.app/webhook`).
