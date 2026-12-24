@@ -8,9 +8,14 @@ from typing import Any, overload
 
 from chatflow_agent.core.engines.base import BaseEngine
 from chatflow_agent.core.engines.factory import _ALL_SUPPORTED_PROVIDERS, _GEMINI_PROVIDERS
+from chatflow_agent.core.engines.openai_compatible import _redact_url
 from chatflow_agent.core.tools import Tool
 from chatflow_agent.exceptions import ConfigurationError
 from chatflow_agent.types import Handoff
+
+# Model used when an Agent targets Gemini (no provider and no base_url, or a Gemini
+# provider) and omits ``model``. Other providers and custom endpoints require ``model``.
+DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
 
 _MAX_TOOL_NAME_LEN = 60
 _HANDOFF_PREFIX = "transfer_to_"
@@ -67,7 +72,7 @@ class Agent:
         self,
         name: str,
         instructions: str | Callable[[], str],
-        model: str = "gemini-2.5-flash",
+        model: str | None = None,
         tools: list[Tool | Callable[..., Any]] | None = None,
         handoffs: list["Agent"] | None = None,
         provider: str | None = None,
@@ -106,9 +111,22 @@ class Agent:
                 )
             if not base_url.strip():
                 raise ConfigurationError("Agent 'base_url' cannot be an empty or whitespace-only string.")
+        if model is None:
+            if base_url is not None:
+                raise ConfigurationError(
+                    f"Agent {name!r} sets base_url {_redact_url(base_url)!r} but no 'model'. "
+                    "Pass model='...' with the name of a model that endpoint serves."
+                )
+            if provider is not None and provider.strip().lower() not in _GEMINI_PROVIDERS:
+                raise ConfigurationError(
+                    f"Agent {name!r} uses provider {provider!r} but no 'model'. "
+                    f"Pass model='...' with a model of that provider; the default "
+                    f"{DEFAULT_GEMINI_MODEL!r} is a Gemini model."
+                )
+            model = DEFAULT_GEMINI_MODEL
         self.name = name
         self.instructions = instructions
-        self.model = model
+        self.model: str = model
         self.provider = provider
         self.base_url = base_url
         self.api_key = api_key

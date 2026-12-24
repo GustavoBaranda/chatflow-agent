@@ -146,37 +146,30 @@ PROVIDER_PRESETS: dict[str, dict[str, str]] = {
     "openai": {
         "base_url": "https://api.openai.com/v1",
         "env_key": "OPENAI_API_KEY",
-        "default_model": "gpt-4o-mini",
     },
     "grok": {
         "base_url": "https://api.x.ai/v1",
         "env_key": "XAI_API_KEY",
-        "default_model": "grok-2",
     },
     "xai": {
         "base_url": "https://api.x.ai/v1",
         "env_key": "XAI_API_KEY",
-        "default_model": "grok-2",
     },
     "ollama": {
         "base_url": "http://localhost:11434/v1",
         "env_key": "OLLAMA_API_KEY",
-        "default_model": "gemma2:9b",
     },
     "gemma": {
         "base_url": "http://localhost:11434/v1",
         "env_key": "OLLAMA_API_KEY",
-        "default_model": "gemma2:9b",
     },
     "deepseek": {
         "base_url": "https://api.deepseek.com/v1",
         "env_key": "DEEPSEEK_API_KEY",
-        "default_model": "deepseek-chat",
     },
     "groq": {
         "base_url": "https://api.groq.com/openai/v1",
         "env_key": "GROQ_API_KEY",
-        "default_model": "llama-3.3-70b-versatile",
     },
 }
 
