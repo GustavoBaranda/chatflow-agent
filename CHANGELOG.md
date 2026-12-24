@@ -16,7 +16,7 @@ Versioning / Versionado: [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
-## [0.5.1] - 2026-12-23
+## [0.5.1] - 2026-12-24
 
 Fixes for the `0.5` Beta. One change can break existing code: an `Agent` with a non-Gemini `provider` or a `base_url` must now set `model` (see the first entry).
 
@@ -377,7 +377,7 @@ If you are upgrading from v0.2.0:
 
 ## [Unreleased]
 
-## [0.5.1] - 2026-12-23
+## [0.5.1] - 2026-12-24
 
 Correcciones para la Beta `0.5`. Un cambio puede afectar código existente: un `Agent` con un `provider` que no sea Gemini o con un `base_url` ahora tiene que indicar `model` (consulta la primera entrada).
 
