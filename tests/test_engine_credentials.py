@@ -281,12 +281,10 @@ async def test_none_reads_environment_but_empty_string_never_does(
     if env_has_key:
         request = await _send_one(engine, _agent())
         assert _credential(request) == FAKE_KEYS[env_var]
-    elif isinstance(engine, AnthropicEngine):
-        with pytest.raises(ProviderError, match="not configured"):
-            await engine.generate_turn_async(_agent(), [Message(role=Role.USER, content="hi")])
     else:
-        request = await _send_one(engine, _agent())
-        assert header not in request.headers
+        # A missing key fails before sending on both engines (#314 for OpenAI).
+        with pytest.raises(ProviderError, match=f"not configured.*{env_var}"):
+            await engine.generate_turn_async(_agent(), [Message(role=Role.USER, content="hi")])
 
 
 async def test_anthropic_without_any_key_still_reports_missing_configuration(
