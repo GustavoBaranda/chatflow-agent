@@ -66,6 +66,10 @@ triage_agent = Agent(
 )
 
 def main() -> None:
+    telegram_token = os.environ.get("TELEGRAM_BOT_TOKEN")
+    if not telegram_token:
+        sys.exit("TELEGRAM_BOT_TOKEN environment variable is missing.")
+
     # Prevent httpx INFO / httpcore DEBUG logs from recording Telegram Bot API token URLs.
     logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.getLogger("httpcore").setLevel(logging.WARNING)
@@ -81,7 +85,6 @@ def main() -> None:
         )
 
         # 5. Telegram Channel
-        telegram_token = os.environ.get("TELEGRAM_BOT_TOKEN", "YOUR_BOT_TOKEN_HERE")
         channel = TelegramChannel(
             token=telegram_token,
             start_message="Welcome. How can we assist you today?",

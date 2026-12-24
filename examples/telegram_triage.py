@@ -43,9 +43,12 @@ triage_agent = Agent(
 )
 
 # 4. Initialize Runner and Telegram Channel
+telegram_token = os.environ.get("TELEGRAM_BOT_TOKEN")
+if not telegram_token:
+    sys.exit("TELEGRAM_BOT_TOKEN environment variable is missing.")
+
 runner = Runner(starting_agent=triage_agent)
 
-telegram_token = os.environ.get("TELEGRAM_BOT_TOKEN", "YOUR_BOT_TOKEN_HERE")
 channel = TelegramChannel(
     token=telegram_token,
     start_message="Welcome to ChatFlow Telegram Bot. How can we help you today?",
