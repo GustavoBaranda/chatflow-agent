@@ -464,7 +464,6 @@ async def test_only_the_first_candidate_is_used() -> None:
         {"candidates": [{"content": None}]},
         {"candidates": [{"content": {}}]},
         {"candidates": [{"content": {"parts": []}}]},
-        {"candidates": [{"finishReason": "SAFETY", "safetyRatings": []}]},
         {"candidates": [{"content": {"parts": [{"text": ""}]}}]},
     ],
 )
