@@ -248,7 +248,9 @@ async def test_3_11_lock_beyond_busy_timeout_fails_the_webhook_not_the_loop_and_
             elapsed = time.perf_counter() - t0
     assert other.content == "re:ping"
     assert res["status"] == 500
-    assert isinstance(res["exc"], sqlite3.OperationalError)
+    # Answered by the endpoint (#309), not by ServerErrorMiddleware re-raising the error.
+    assert res["exc"] is None
+    assert json.loads(res["body"]) == {"detail": "Message deduplication failed", "messages_queued": 0}
     assert elapsed >= 9.0
     assert len(threads) == 1 and on_sqlite_workers(threads), threads
     assert hb.max_gap < MAX_STALL
