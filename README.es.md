@@ -26,7 +26,7 @@ pip install chatflow-agent
 `chatflow-agent` es un framework asíncrono de Python diseñado para orquestar flujos conversacionales multi-agente en canales de mensajería reales. Inspirado en patrones ligeros de transferencia entre agentes (handoffs), combina motores LLM multi-proveedor con candados de concurrencia por sesión, reversión transaccional ante fallos (rollback), persistencia en SQLite y conectores integrados para **WhatsApp (Meta Cloud API)**, **Telegram** y **CLI**, además de una aplicación de ejemplo para webhooks personalizados.
 
 > [!NOTE]
-> **Novedades en `0.5.0` (Beta, 2026-12-21):** la primera versión Beta. Cambios incompatibles: agotar `max_tool_iterations` lanza `MaxIterationsError` y revierte el turno; `SQLiteSessionStore` rechaza `NaN` e `Infinity` en los metadatos de sesión que escribe; una tienda de sesión personalizada que se use con `WhatsAppChannel` tiene que implementar la deduplicación de mensajes. Novedades: registro por turno con un `turn_id` en el logger `chatflow_agent.runner`; uso de tokens opcional del proveedor (`TurnUsage`) en `EngineTurnResult`; el doble de prueba público `chatflow_agent.testing.ScriptedEngine`; un `turn_timeout` opcional en `CLIChannel`. El extra `webhook` está deprecado y se eliminará en `0.6.0`. `0.4.1` (2026-12-07) sigue siendo la última versión de la línea `0.4`. Lee la [guía de migración a 0.5](docs/es/MIGRATION_0.5.md) antes de actualizar desde `0.4.x`, y consulta el [registro de `0.5.0`](CHANGELOG.md#050---2026-12-21-1).
+> **Novedades en `0.5.1` (Beta, 2026-12-23):** correcciones para la Beta `0.5`. Un `Agent` con un `provider` que no sea Gemini o con un `base_url` ahora tiene que indicar `model`: si lo omites, lanza `ConfigurationError` al crearse, en lugar de enviar un modelo de Gemini a ese proveedor. El modelo de Gemini por defecto ahora es `gemini-3.5-flash-lite`, los ejemplos usan IDs de modelos vigentes, `WhatsAppChannel` usa la Graph API `v26.0` por defecto y una nota nueva explica los límites actuales de las tools con modelos de razonamiento. Consulta el [registro de `0.5.1`](CHANGELOG.md#051---2026-12-23-1). Para actualizar desde `0.4.x` sigue siendo necesaria la [guía de migración a 0.5](docs/es/MIGRATION_0.5.md).
 
 ![Arquitectura de chatflow-agent: Canales de Entrada (WhatsApp, Telegram, Webhook, CLI) conectados a Runner y Memoria de Sesión, orquestando un Agente Triage y un Especialista con handoff autónomo entre pares y herramientas @agent.tool](https://raw.githubusercontent.com/GustavoBaranda/chatflow-agent/main/docs/images/architecture-es.png)
 
@@ -65,7 +65,7 @@ pip install chatflow-agent
 
 ## Alcance y limitaciones
 
-`chatflow-agent` 0.5.0 ejecuta un turno completo dentro de un proceso. La lista siguiente es ese contrato. No es un calendario de funciones posteriores. Los mecanismos están en [Alcance y límites](docs/es/ARCHITECTURE.md#alcance-y-límites). Lo que se observa al alcanzar un límite está en [Solución de problemas](docs/es/TROUBLESHOOTING.md).
+`chatflow-agent` 0.5.1 ejecuta un turno completo dentro de un proceso. La lista siguiente es ese contrato. No es un calendario de funciones posteriores. Los mecanismos están en [Alcance y límites](docs/es/ARCHITECTURE.md#alcance-y-límites). Lo que se observa al alcanzar un límite está en [Solución de problemas](docs/es/TROUBLESHOOTING.md).
 
 * **Turnos completos.** `Runner.run_async()` termina un turno y devuelve un `AgentResponse`, o restaura el checkpoint y lanza. `BaseEngine.generate_turn_async()` devuelve un `EngineTurnResult` (`text`, `tool_calls`, `raw_response` y `usage` opcional) cuando la respuesta del proveedor está completa. No hay un método de streaming de tokens.
 * **Concurrencia.** Los turnos de una sesión toman un `asyncio.Lock` para una instancia de almacén y un bucle de eventos en ejecución. Otras sesiones pueden avanzar. `SessionStore` lanza `CrossLoopTurnError` cuando esa sesión ya está en uso en otro bucle. `SQLiteSessionStore` no lanza ese error, y los turnos de bucles distintos pueden intercalarse. Los procesos separados y las instancias de almacén distintas no se coordinan.
@@ -114,19 +114,19 @@ from chatflow_agent import Agent, Runner
 # 1. Definir agentes especialistas
 tech_agent = Agent(
     name="TechSupport",
-    model="gemini-2.5-flash",
+    model="gemini-3.5-flash-lite",
     instructions="Ayuda a los clientes a resolver problemas técnicos.",
 )
 billing_agent = Agent(
     name="Billing",
-    model="gemini-2.5-flash",
+    model="gemini-3.5-flash-lite",
     instructions="Ayuda a los clientes con facturas, suscripciones y pagos.",
 )
 
 # 2. Agente recepcionista con handoffs autónomos entre pares
 receptionist = Agent(
     name="Receptionist",
-    model="gemini-2.5-flash",
+    model="gemini-3.5-flash-lite",
     instructions="Saluda cordialmente al cliente y derívalo a TechSupport o Billing según su consulta.",
     handoffs=[tech_agent, billing_agent],
 )
@@ -154,7 +154,7 @@ from chatflow_agent import Agent, Runner
 
 agent = Agent(
     name="Asistente",
-    model="gemini-2.5-flash",
+    model="gemini-3.5-flash-lite",
     instructions="Responde de forma concisa.",
 )
 
@@ -401,7 +401,7 @@ runner = Runner(starting_agent=mi_agente, api_key="AIzaSyTuClaveDeGemini")
 agente_grok = Agent(
     name="GrokSpecialist",
     provider="grok",
-    model="grok-2-latest",
+    model="grok-4.7",
     api_key="xai-tu-clave-aqui",
     instructions="Eres un especialista en análisis de datos.",
 )
@@ -441,14 +441,21 @@ load_dotenv()
 
 | Proveedor | Motor | Variable de Entorno | Configuración en `Agent` |
 | :--- | :--- | :--- | :--- |
-| **Google Gemini** | `GeminiEngine` | `GEMINI_API_KEY` | `model="gemini-2.5-flash"` |
-| **OpenAI** | `OpenAIEngine` | `OPENAI_API_KEY` | `provider="openai"`, `model="gpt-4o-mini"` |
-| **Anthropic Claude** | `AnthropicEngine` | `ANTHROPIC_API_KEY` | `provider="anthropic"`, `model="claude-3-5-sonnet-latest"` |
-| **xAI Grok** | `OpenAIEngine` | `XAI_API_KEY` | `provider="grok"`, `model="grok-2-latest"` |
+| **Google Gemini** | `GeminiEngine` | `GEMINI_API_KEY` | `model="gemini-3.5-flash-lite"` |
+| **OpenAI** | `OpenAIEngine` | `OPENAI_API_KEY` | `provider="openai"`, `model="gpt-5.4-mini"` |
+| **Anthropic Claude** | `AnthropicEngine` | `ANTHROPIC_API_KEY` | `provider="anthropic"`, `model="claude-sonnet-4-6"` |
+| **xAI Grok** | `OpenAIEngine` | `XAI_API_KEY` | `provider="grok"`, `model="grok-4.7"` |
 | **DeepSeek** | `OpenAIEngine` | `DEEPSEEK_API_KEY` | `provider="deepseek"`, `model="deepseek-chat"` |
 | **Groq** | `OpenAIEngine` | `GROQ_API_KEY` | `provider="groq"`, `model="llama-3.3-70b-versatile"` |
 | **Ollama (Local)** | `OpenAIEngine` | *No requiere clave* | `provider="ollama"`, `model="gemma2:9b"` |
 | **vLLM / Servidor Local** | `OpenAIEngine` | *No requiere en `localhost`* | `base_url="http://localhost:8000/v1"`, `model="..."` |
+
+> [!NOTE]
+> **Tools con modelos de razonamiento.** Según la documentación de cada proveedor, los modelos de la tabla anterior son los recomendados para las llamadas a tools, incluidas las transferencias. Dos limitaciones actuales afectan a los modelos que razonan por defecto:
+> * `OpenAIEngine` usa Chat Completions y todavía no puede enviar `reasoning_effort`. Los modelos GPT-5.6 y GPT-6 razonan por defecto, y Chat Completions rechaza sus tools salvo con `reasoning_effort="none"` ([#302](https://github.com/GustavoBaranda/chatflow-agent/issues/302)). Según la documentación de OpenAI, `gpt-5.4-mini` no razona por defecto.
+> * `AnthropicEngine` no conserva los bloques de thinking de Claude entre llamadas a tools ([#303](https://github.com/GustavoBaranda/chatflow-agent/issues/303)). Con los modelos que piensan por defecto, como Claude Sonnet 5.5 y 5.6, el razonamiento se pierde entre llamadas y la API puede responder HTTP 400. Según la documentación de Anthropic, `claude-sonnet-4-6` se ejecuta sin thinking salvo que una petición lo active.
+>
+> Recomendados hoy para usar tools, según la documentación de cada proveedor: `gemini-3.5-flash-lite`, `gpt-5.4-mini`, `claude-sonnet-4-6` y `grok-4.7`.
 
 * **Motores HTTPX integrados:** Todos los motores (`GeminiEngine`, `OpenAIEngine` y `AnthropicEngine`) vienen incluidos de serie con `pip install chatflow-agent`, sin necesidad de instalar SDKs adicionales por proveedor.
 * **Variables de entorno adicionales:** `GeminiEngine` también acepta `GOOGLE_API_KEY` como alternativa y `GOOGLE_GEMINI_BASE_URL` para endpoints personalizados. `Ollama` lee opcionalmente `OLLAMA_API_KEY`, y cualquier preset de `OpenAIEngine` respeta `<PROVEEDOR>_BASE_URL` (por ejemplo, `OPENAI_BASE_URL`, `OLLAMA_BASE_URL`).
@@ -509,7 +516,7 @@ from chatflow_agent import Agent, Runner
 
 agente_soporte = Agent(
     name="SoporteTienda",
-    model="gemini-2.5-flash",  # O provider="openai", model="gpt-4o-mini"
+    model="gemini-3.5-flash-lite",  # O provider="openai", model="gpt-5.4-mini"
     instructions="Eres un asistente cordial de atención al cliente para una tienda online.",
 )
 
@@ -583,7 +590,7 @@ from chatflow_agent import Agent, Handoff, Runner
 
 agente_tecnico = Agent(
     name="SoporteTecnico",
-    model="gemini-2.5-flash",
+    model="gemini-3.5-flash-lite",
     instructions="Diagnosticas problemas de hardware y software.",
 )
 
@@ -594,13 +601,13 @@ def diagnosticar_dispositivo(dispositivo_id: str) -> str:
 
 agente_facturacion = Agent(
     name="Facturacion",
-    model="gemini-2.5-flash",
+    model="gemini-3.5-flash-lite",
     instructions="Gestionas facturas, suscripciones y solicitudes de reembolso.",
 )
 
 recepcionista = Agent(
     name="Recepcion",
-    model="gemini-2.5-flash",
+    model="gemini-3.5-flash-lite",
     instructions="Saluda al cliente y transfiere a SoporteTecnico o Facturacion según corresponda.",
     handoffs=[agente_tecnico, agente_facturacion],
 )
@@ -922,6 +929,7 @@ if __name__ == "__main__":
 
 * **Verificación HMAC fail-closed (`verify_signature=True` por defecto):** Valida `X-Hub-Signature-256` usando `app_secret` en cada solicitud `POST /webhook` antes de procesar el JSON.
 * **Protección de payloads:** Aplica `max_body_size` (1 MB por defecto, respondiendo HTTP 413 si se excede o HTTP 411 si falta `Content-Length`) y devuelve HTTP 400 ante JSON malformado o cuya raíz no sea un objeto.
+* **Versión de la Graph API (`api_version="v26.0"` por defecto):** Las respuestas salientes se envían a `https://graph.facebook.com/{api_version}/{phone_number_id}/messages`. Meta retira cada versión de la Graph API según un calendario fijo, y las llamadas hechas con una versión vencida se atienden con la versión más antigua que siga disponible, lo que puede cambiar el comportamiento sin ningún error. Fija la versión que probaste, por ejemplo `WhatsAppChannel(..., api_version="v27.0")`, y revisa el [calendario de versiones de Meta](https://developers.facebook.com/docs/graph-api/changelog/versions) antes de que venza. El valor por defecto pasó de `v21.0` (vence el 21 de enero de 2027) a `v26.0` en 0.5.1 ([#297](https://github.com/GustavoBaranda/chatflow-agent/issues/297)).
 * **Fragmentación automática y reintentos de salida:** Las respuestas que superan los 4.096 caracteres se dividen automáticamente mediante `split_message()`, y los errores transitorios de red o cuota al enviar mensajes se reintentan con backoff exponencial (`max_outbound_retries=3`).
 
 > **¿Probando localmente?** Usa un túnel como [ngrok](https://ngrok.com) (`ngrok http 8000`) o Cloudflare Tunnels para brindarle a Meta una URL pública HTTPS (`https://tu-dominio.ngrok-free.app/webhook`).

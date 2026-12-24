@@ -159,7 +159,7 @@ class WhatsAppChannel(BaseChannel):
         phone_number_id: str | None = None,
         app_secret: str | None = None,
         verify_signature: bool = True,
-        api_version: str = "v21.0",
+        api_version: str = "v26.0",
         fallback_message: str = (
             "Disculpa, estamos experimentando una demora temporal con nuestro servicio. "
             "Por favor intenta nuevamente en unos momentos."

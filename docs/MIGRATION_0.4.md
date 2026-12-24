@@ -4,7 +4,7 @@
 
 This guide describes everything you need to know when upgrading **`chatflow-agent`** from **`v0.3.4`** to **`0.4.0`**.
 
-> **Last release of the `0.4` line: `0.4.1` (2026-12-07).** Install it with `pip install chatflow-agent==0.4.1`. `pip install chatflow-agent` now installs `0.5.0` (Beta); to upgrade from `0.4.x`, read the [0.5 migration guide](MIGRATION_0.5.md). The four breaking changes below are still the upgrade path from `0.3.4` into the `0.4` line, and existing `0.4.0` positional calls keep working. `0.4.1` adds compatible keyword-only options (`OpenAIEngine` / `AnthropicEngine` retry settings and `attempt_timeout_seconds`, `Runner.run(..., *, turn_timeout=None)`, `TelegramChannel(..., *, turn_timeout=None)`). One behavior change can affect code that already ran on `0.4.0`: `SessionStore` and `SQLiteSessionStore` now reject `dedup_ttl_hours` outside the finite range `(0, 1000000]` with `ConfigurationError`, including `0`, negatives, bools, and numeric strings such as `"48"`. Convert environment values with `float(...)` before passing them. `CLIChannel` `/reset` now clears history through `Runner.reset_session()`. Details are in the [0.4.1 changelog](../CHANGELOG.md#041---2026-12-07).
+> **Last release of the `0.4` line: `0.4.1` (2026-12-07).** Install it with `pip install chatflow-agent==0.4.1`. `pip install chatflow-agent` now installs the latest `0.5.x` release (Beta); to upgrade from `0.4.x`, read the [0.5 migration guide](MIGRATION_0.5.md). The four breaking changes below are still the upgrade path from `0.3.4` into the `0.4` line, and existing `0.4.0` positional calls keep working. `0.4.1` adds compatible keyword-only options (`OpenAIEngine` / `AnthropicEngine` retry settings and `attempt_timeout_seconds`, `Runner.run(..., *, turn_timeout=None)`, `TelegramChannel(..., *, turn_timeout=None)`). One behavior change can affect code that already ran on `0.4.0`: `SessionStore` and `SQLiteSessionStore` now reject `dedup_ttl_hours` outside the finite range `(0, 1000000]` with `ConfigurationError`, including `0`, negatives, bools, and numeric strings such as `"48"`. Convert environment values with `float(...)` before passing them. `CLIChannel` `/reset` now clears history through `Runner.reset_session()`. Details are in the [0.4.1 changelog](../CHANGELOG.md#041---2026-12-07).
 
 * **[1. Who Needs to Make Changes?](#1-who-needs-to-make-changes)**
 * **[2. Confirmed Breaking Changes (`v0.3.4` → `0.4.0`)](#2-confirmed-breaking-changes-v034--040)**
@@ -75,7 +75,7 @@ agent = Agent(
     name="Assistant",
     instructions="You are a helpful assistant.",
     provider="gemini",
-    model="gemini-2.5-flash",
+    model="gemini-3.5-flash-lite",
 )
 ```
 
@@ -89,7 +89,7 @@ agent = Agent(
     name="Assistant",
     instructions="You are a helpful assistant.",
     provider="gemini",
-    model="gemini-2.5-flash",
+    model="gemini-3.5-flash-lite",
     api_key="AIzaSyYourGeminiKey",
 )
 

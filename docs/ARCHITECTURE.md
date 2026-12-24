@@ -10,7 +10,7 @@ This document describes the internal architecture, runtime invariants, concurren
 
 ## Scope and limits
 
-`chatflow-agent` 0.5.0 guarantees one complete turn inside one process. The items below are limits of this implementation. They are not a list of work committed for a later version. The README states the same contract in [Scope and limits](../README.md#scope-and-limits). Later sections describe the mechanisms; this section is the boundary.
+`chatflow-agent` 0.5.1 guarantees one complete turn inside one process. The items below are limits of this implementation. They are not a list of work committed for a later version. The README states the same contract in [Scope and limits](../README.md#scope-and-limits). Later sections describe the mechanisms; this section is the boundary.
 
 ### Complete turns
 
@@ -193,7 +193,7 @@ sequenceDiagram
 
 [`Agent`](../src/chatflow_agent/core/agent.py) is a lightweight, composable entity representing a persona or specialist skill:
 
-- **Configuration Parameters:** `name` (required and validated as non-empty), `instructions` (a string or zero-argument callable), `model` (defaults to `"gemini-2.5-flash"`), `tools`, `handoffs`, `provider`, `base_url`, `api_key`, and `engine`. The constructor does not expose `temperature` or `timeout` parameters and does not validate `model` as non-empty.
+- **Configuration Parameters:** `name` (required and validated as non-empty), `instructions` (a string or zero-argument callable), `model` (optional only for Gemini: without `provider` and `base_url`, or with `provider="gemini"`/`"google"`, it defaults to the internal `DEFAULT_GEMINI_MODEL`, `"gemini-3.5-flash-lite"`; with any other `provider` or with a `base_url`, omitting it raises `ConfigurationError` when the agent is created, [#296](https://github.com/GustavoBaranda/chatflow-agent/issues/296)), `tools`, `handoffs`, `provider`, `base_url`, `api_key`, and `engine`. The constructor does not expose `temperature` or `timeout` parameters and does not validate `model` as non-empty.
 - **Tool Registration:** Tools can be passed to `Agent(tools=[...])` as [`Tool`](../src/chatflow_agent/core/tools.py) instances or plain Python functions (automatically wrapped in `Tool(fn)`), or registered declaratively via the `@agent.tool` decorator (`@agent.tool` or `@agent.tool(name="...", description="...")`).
 - **Synthetic Handoff Tools (`get_all_tools`, `_create_handoff_tool`):** For every target [`Agent`](../src/chatflow_agent/core/agent.py) listed in `agent.handoffs`, the agent synthesizes a dedicated [`Tool`](../src/chatflow_agent/core/tools.py) named `transfer_to_<sanitized_target_name>` (with deterministic disambiguation on collisions). Invoking it returns a [`Handoff`](../src/chatflow_agent/types.py) value without mutating shared state.
 

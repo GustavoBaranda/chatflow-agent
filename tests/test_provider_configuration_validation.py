@@ -100,7 +100,7 @@ def test_gemini_provider_with_custom_base_url_rejected_at_agent_init(gemini_prov
 @pytest.mark.parametrize("gemini_provider", ["gemini", "google"])
 def test_gemini_provider_with_custom_base_url_rejected_at_resolve_engine(gemini_provider: str) -> None:
     """resolve_engine must reject gemini/google with base_url without silently ignoring it."""
-    agent = Agent(name="GeminiBot", instructions="Reply.", base_url="https://proxy.example.com/v1")
+    agent = Agent(name="GeminiBot", instructions="Reply.", model="test-model", base_url="https://proxy.example.com/v1")
     agent.provider = gemini_provider
 
     with pytest.raises(ConfigurationError) as exc_info:
@@ -138,7 +138,7 @@ def test_unrecognized_model_with_explicit_provider_routes_correctly() -> None:
 
 def test_custom_remote_base_url_without_key_raises_configuration_error() -> None:
     """Custom remote base_url without api_key raises ConfigurationError from resolve_engine."""
-    agent = Agent(name="CustomBot", instructions="Reply.", base_url="https://llm.example.com/v1")
+    agent = Agent(name="CustomBot", instructions="Reply.", model="test-model", base_url="https://llm.example.com/v1")
     with pytest.raises(ConfigurationError) as exc_info:
         resolve_engine(agent)
 
@@ -151,7 +151,7 @@ def test_custom_remote_base_url_without_key_raises_configuration_error() -> None
 
 def test_custom_remote_base_url_without_key_fails_fast_at_runner_init() -> None:
     """Runner fails fast at initialization when an agent has unresolvable engine configuration."""
-    agent = Agent(name="CustomBot", instructions="Reply.", base_url="https://llm.example.com/v1")
+    agent = Agent(name="CustomBot", instructions="Reply.", model="test-model", base_url="https://llm.example.com/v1")
     with pytest.raises(ConfigurationError) as exc_info:
         Runner(starting_agent=agent)
 
@@ -160,7 +160,7 @@ def test_custom_remote_base_url_without_key_fails_fast_at_runner_init() -> None:
 
 def test_transitive_handoff_with_unresolvable_engine_fails_fast_at_runner_init() -> None:
     """Runner validates all transitive agents in the handoff tree at construction time."""
-    leaf = Agent(name="Leaf", instructions="Reply.", base_url="https://llm.example.com/v1")
+    leaf = Agent(name="Leaf", instructions="Reply.", model="test-model", base_url="https://llm.example.com/v1")
     root = Agent(name="Root", instructions="Reply.", handoffs=[leaf])
 
     with pytest.raises(ConfigurationError) as exc_info:
@@ -174,7 +174,7 @@ def test_runner_register_agent_validates_configuration_early() -> None:
     root = Agent(name="Root", instructions="Reply.")
     runner = Runner(starting_agent=root)
 
-    invalid_agent = Agent(name="Invalid", instructions="Reply.", base_url="https://llm.example.com/v1")
+    invalid_agent = Agent(name="Invalid", instructions="Reply.", model="test-model", base_url="https://llm.example.com/v1")
     with pytest.raises(ConfigurationError) as exc_info:
         runner.register_agent(invalid_agent)
 
@@ -255,7 +255,7 @@ def test_agent_empty_provider_raises_configuration_error() -> None:
 def test_agent_invalid_base_url_type_raises_configuration_error() -> None:
     """Agent(base_url=123) raises ConfigurationError."""
     with pytest.raises(ConfigurationError) as exc_info:
-        Agent(name="Bot", instructions="Reply.", base_url=123)  # type: ignore[arg-type]
+        Agent(name="Bot", instructions="Reply.", model="test-model", base_url=123)  # type: ignore[arg-type]
 
     assert "Agent 'base_url' must be a string or None, got int." in str(exc_info.value)
 
@@ -263,7 +263,7 @@ def test_agent_invalid_base_url_type_raises_configuration_error() -> None:
 def test_agent_empty_base_url_raises_configuration_error() -> None:
     """Agent(base_url='   ') raises ConfigurationError."""
     with pytest.raises(ConfigurationError) as exc_info:
-        Agent(name="Bot", instructions="Reply.", base_url="   ")
+        Agent(name="Bot", instructions="Reply.", model="test-model", base_url="   ")
 
     assert "Agent 'base_url' cannot be an empty or whitespace-only string." in str(exc_info.value)
 
@@ -303,7 +303,7 @@ def test_all_supported_providers_resolve_expected_engine(
 ) -> None:
     """Every provider in _ALL_SUPPORTED_PROVIDERS resolves to its designated engine."""
     assert provider_name in _ALL_SUPPORTED_PROVIDERS
-    agent = Agent(name="Bot", instructions="Reply.", provider=provider_name)
+    agent = Agent(name="Bot", instructions="Reply.", model="test-model", provider=provider_name)
     engine = resolve_engine(agent)
     assert isinstance(engine, expected_engine_type)
 
@@ -311,7 +311,7 @@ def test_all_supported_providers_resolve_expected_engine(
 @pytest.mark.parametrize("provider_name", ["OpenAI", "OLLAMA", "Anthropic", "DeepSeek", "Groq"])
 def test_supported_providers_case_insensitive(provider_name: str) -> None:
     """Provider names are case-insensitive and whitespace-stripped."""
-    agent = Agent(name="Bot", instructions="Reply.", provider=f"  {provider_name}  ")
+    agent = Agent(name="Bot", instructions="Reply.", model="test-model", provider=f"  {provider_name}  ")
     engine = resolve_engine(agent)
     assert isinstance(engine, (OpenAIEngine, AnthropicEngine))
 
@@ -332,7 +332,7 @@ def test_failed_register_agent_leaves_registry_and_manual_names_untouched() -> N
     # Invalid agent: remote custom endpoint without api_key
     invalid = Agent(
         name="InvalidRemote",
-        instructions="Reply.",
+        instructions="Reply.", model="test-model",
         base_url="https://llm.example.com/v1",
     )
 
@@ -355,7 +355,7 @@ def test_failed_register_agent_tree_leaves_entire_tree_unregistered() -> None:
     initial_manual = set(runner._manual_agent_names)
 
     # Valid intermediate agent pointing to invalid peer (remote endpoint without key)
-    bad_leaf = Agent(name="BadLeaf", instructions="Reply.", base_url="https://llm.leaf.com/v1")
+    bad_leaf = Agent(name="BadLeaf", instructions="Reply.", model="test-model", base_url="https://llm.leaf.com/v1")
     valid_branch = Agent(name="ValidBranch", instructions="Reply.", handoffs=[bad_leaf])
 
     with pytest.raises(ConfigurationError) as exc_info:
@@ -376,7 +376,7 @@ def test_successful_registration_after_previous_failure() -> None:
     # 1. Attempt failed registration
     invalid = Agent(
         name="TargetAgent",
-        instructions="Reply.",
+        instructions="Reply.", model="test-model",
         base_url="https://llm.example.com/v1",
     )
     with pytest.raises(ConfigurationError):
@@ -388,7 +388,7 @@ def test_successful_registration_after_previous_failure() -> None:
     # 2. Subsequent registration with corrected configuration succeeds
     valid = Agent(
         name="TargetAgent",
-        instructions="Reply.",
+        instructions="Reply.", model="test-model",
         base_url="https://llm.example.com/v1",
         api_key="sk-explicit-valid",
     )
@@ -408,7 +408,7 @@ def test_failed_dynamic_handoff_leaves_registry_untouched() -> None:
     # Add invalid peer to root's handoffs after runner creation (late handoff)
     invalid_peer = Agent(
         name="LateInvalid",
-        instructions="Reply.",
+        instructions="Reply.", model="test-model",
         base_url="https://llm.late-handoff.com/v1",
     )
     root.add_handoff(invalid_peer)
@@ -435,7 +435,7 @@ def test_failed_late_replacement_preserves_original_agent_in_registry() -> None:
     # Replacement candidate with invalid configuration
     new_invalid = Agent(
         name="Worker",
-        instructions="New worker.",
+        instructions="New worker.", model="test-model",
         base_url="https://llm.example.com/v1",
     )
     root.add_handoff(new_invalid)

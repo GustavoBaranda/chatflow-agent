@@ -74,7 +74,7 @@ def resolve_engine(
        the model-name heuristics below.
     5. Heuristic matching on the agent.model name prefix when it names a concrete
        non-Gemini provider. These take precedence over a generic fallback
-       ``default_engine`` so that a model such as ``claude-3-5-sonnet`` or
+       ``default_engine`` so that a model such as ``claude-sonnet-4-6`` or
        ``deepseek-chat`` is not silently routed to the default (Gemini) engine.
     6. default_engine if provided (e.g. from Runner or test mock). Applies to
        Gemini models and to models without a recognizable provider prefix. If

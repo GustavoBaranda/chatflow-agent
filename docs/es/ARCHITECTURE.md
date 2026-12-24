@@ -10,7 +10,7 @@ Este documento describe la arquitectura interna, las invariantes en tiempo de ej
 
 ## Alcance y límites
 
-`chatflow-agent` 0.5.0 garantiza un turno completo dentro de un proceso. Los puntos siguientes son límites de esta implementación. No son una lista de trabajo comprometido para una versión posterior. El README enuncia el mismo contrato en [Alcance y limitaciones](../../README.es.md#alcance-y-limitaciones). Las secciones posteriores describen los mecanismos; esta sección es el límite.
+`chatflow-agent` 0.5.1 garantiza un turno completo dentro de un proceso. Los puntos siguientes son límites de esta implementación. No son una lista de trabajo comprometido para una versión posterior. El README enuncia el mismo contrato en [Alcance y limitaciones](../../README.es.md#alcance-y-limitaciones). Las secciones posteriores describen los mecanismos; esta sección es el límite.
 
 ### Turnos completos
 
@@ -193,7 +193,7 @@ sequenceDiagram
 
 [`Agent`](../../src/chatflow_agent/core/agent.py) es una entidad ligera y componible que representa un rol o habilidad especialista:
 
-- **Parámetros de Configuración:** `name` (obligatorio y validado como no vacío), `instructions` (cadena o invocable sin argumentos), `model` (por defecto `"gemini-2.5-flash"`), `tools`, `handoffs`, `provider`, `base_url`, `api_key` y `engine`. El constructor no expone parámetros `temperature` ni `timeout` y no valida que `model` sea no vacío.
+- **Parámetros de Configuración:** `name` (obligatorio y validado como no vacío), `instructions` (cadena o invocable sin argumentos), `model` (opcional solo para Gemini: sin `provider` ni `base_url`, o con `provider="gemini"`/`"google"`, toma el valor interno `DEFAULT_GEMINI_MODEL`, `"gemini-3.5-flash-lite"`; con cualquier otro `provider` o con un `base_url`, omitirlo lanza `ConfigurationError` al crear el agente, [#296](https://github.com/GustavoBaranda/chatflow-agent/issues/296)), `tools`, `handoffs`, `provider`, `base_url`, `api_key` y `engine`. El constructor no expone parámetros `temperature` ni `timeout` y no valida que `model` sea no vacío.
 - **Registro de Herramientas:** Las herramientas pueden pasarse a `Agent(tools=[...])` como instancias de [`Tool`](../../src/chatflow_agent/core/tools.py) o funciones puras de Python (envueltas automáticamente en `Tool(fn)`), o bien registrarse declarativamente mediante el decorador `@agent.tool` (`@agent.tool` o `@agent.tool(name="...", description="...")`).
 - **Herramientas Sintéticas de Handoff (`get_all_tools`, `_create_handoff_tool`):** Por cada [`Agent`](../../src/chatflow_agent/core/agent.py) destino listado en `agent.handoffs`, el agente sintetiza una instancia dedicada de [`Tool`](../../src/chatflow_agent/core/tools.py) llamada `transfer_to_<sanitized_target_name>` (con desambiguación determinista ante colisiones). Al invocarla devuelve un valor [`Handoff`](../../src/chatflow_agent/types.py) sin mutar estado compartido.
 

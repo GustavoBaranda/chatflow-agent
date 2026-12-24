@@ -39,7 +39,7 @@ def calculate_local_metrics(data_points: list[int]) -> dict:
 grok_analyst = Agent(
     name="GrokAnalyst",
     provider="grok",            # Connects to https://api.x.ai/v1 (uses XAI_API_KEY)
-    model="grok-2-latest",
+    model="grok-4.7",
     instructions="You are a deep-dive research specialist powered by xAI Grok.",
 )
 
@@ -47,7 +47,7 @@ grok_analyst = Agent(
 claude_auditor = Agent(
     name="ClaudeAuditor",
     provider="anthropic",       # Connects to Anthropic Messages API (uses ANTHROPIC_API_KEY)
-    model="claude-3-5-sonnet-latest",
+    model="claude-sonnet-4-6",
     instructions="You are a strict compliance and security auditor powered by Claude.",
 )
 
@@ -55,7 +55,7 @@ claude_auditor = Agent(
 triage_agent = Agent(
     name="Receptionist",
     provider="gemini",          # Default Google Gemini (uses GEMINI_API_KEY)
-    model="gemini-2.5-flash",   # Ultra fast and economical
+    model="gemini-3.5-flash-lite",   # Ultra fast and economical
     instructions="You are the main customer concierge. Greet the user and route them to specialists.",
     handoffs=[local_gemma, grok_analyst, claude_auditor],
 )

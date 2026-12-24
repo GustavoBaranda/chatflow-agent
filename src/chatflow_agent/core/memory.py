@@ -18,7 +18,7 @@ from pathlib import Path
 from types import TracebackType
 from typing import Any, ClassVar, NoReturn, TypeVar, cast
 
-from chatflow_agent.core.agent import Agent
+from chatflow_agent.core.agent import DEFAULT_GEMINI_MODEL, Agent
 from chatflow_agent.core.json_codec import check_finite_json, dumps_json
 from chatflow_agent.exceptions import (
     ConfigurationError,
@@ -1478,7 +1478,7 @@ class SQLiteSessionStore(BaseSessionStore):
         if self._agent_resolver:
             active_agent = self._agent_resolver(agent_name)
         if active_agent is None:
-            active_agent = Agent(name=agent_name, instructions="", model="gemini-2.5-flash")
+            active_agent = Agent(name=agent_name, instructions="", model=DEFAULT_GEMINI_MODEL)
 
         history = [Message.model_validate_json(r["message_json"]) for r in msg_rows]
         return SQLiteSessionContext(

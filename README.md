@@ -26,7 +26,7 @@ pip install chatflow-agent
 `chatflow-agent` is an async-first Python framework for orchestrating multi-agent conversational workflows across real-world messaging channels. Inspired by lightweight agent handoff patterns, it combines provider-agnostic LLM engines with built-in concurrency locks, transactional turn rollbacks, SQLite persistence, and turnkey channel adapters for **WhatsApp (Meta Cloud API)**, **Telegram**, and **CLI**, plus a custom webhook example application.
 
 > [!NOTE]
-> **What's New in `0.5.0` (Beta, 2026-12-21):** The first Beta release. Breaking changes: exhausting `max_tool_iterations` raises `MaxIterationsError` and rolls the turn back; `SQLiteSessionStore` rejects `NaN` and `Infinity` in the session metadata it writes; a custom session store used with `WhatsAppChannel` must implement message deduplication. New: turn-level logging with a `turn_id` on the `chatflow_agent.runner` logger; optional provider token usage (`TurnUsage`) on `EngineTurnResult`; the public `chatflow_agent.testing.ScriptedEngine` test double; an optional `turn_timeout` on `CLIChannel`. The `webhook` extra is deprecated and will be removed in `0.6.0`. `0.4.1` (2026-12-07) remains the last release of the `0.4` line. Read the [0.5 migration guide](docs/MIGRATION_0.5.md) before upgrading from `0.4.x`, and see the [0.5.0 changelog](CHANGELOG.md#050---2026-12-21).
+> **What's New in `0.5.1` (Beta, 2026-12-23):** Fixes for the `0.5` Beta. An `Agent` with a non-Gemini `provider` or a `base_url` must now set `model`: omitting it raises `ConfigurationError` when the agent is created, instead of sending a Gemini model to that provider. The default Gemini model is now `gemini-3.5-flash-lite`, the examples use current model IDs, `WhatsAppChannel` defaults to Graph API `v26.0`, and a new note explains the current limits of tools with reasoning models. See the [0.5.1 changelog](CHANGELOG.md#051---2026-12-23). Upgrading from `0.4.x` still requires the [0.5 migration guide](docs/MIGRATION_0.5.md).
 
 ![chatflow-agent Architecture: Input Channels (WhatsApp, Telegram, Webhook, CLI) connected to Runner and Session Memory, orchestrating a Triage Agent and a Specialist Agent with autonomous peer handoff and @agent.tool actions](https://raw.githubusercontent.com/GustavoBaranda/chatflow-agent/main/docs/images/architecture-en.png)
 
@@ -65,7 +65,7 @@ pip install chatflow-agent
 
 ## Scope and limits
 
-`chatflow-agent` 0.5.0 runs one complete turn inside one process. The list below is that contract. It is not a schedule of later features. Mechanisms are in [Scope and limits](docs/ARCHITECTURE.md#scope-and-limits). What you see when a limit is hit is in [Troubleshooting](docs/TROUBLESHOOTING.md).
+`chatflow-agent` 0.5.1 runs one complete turn inside one process. The list below is that contract. It is not a schedule of later features. Mechanisms are in [Scope and limits](docs/ARCHITECTURE.md#scope-and-limits). What you see when a limit is hit is in [Troubleshooting](docs/TROUBLESHOOTING.md).
 
 * **Complete turns.** `Runner.run_async()` finishes a turn and returns one `AgentResponse`, or restores the checkpoint and raises. `BaseEngine.generate_turn_async()` returns one `EngineTurnResult` (`text`, `tool_calls`, `raw_response`, and optional `usage`) after the provider response is complete. There is no token-streaming method.
 * **Concurrency.** Turns of one session take an `asyncio.Lock` for one store instance and one running event loop. Other sessions can proceed. `SessionStore` raises `CrossLoopTurnError` when that session is already in use on another loop. `SQLiteSessionStore` does not raise that error, and turns from different loops can interleave. Separate processes and store instances are not coordinated.
@@ -114,19 +114,19 @@ from chatflow_agent import Agent, Runner
 # 1. Define specialist agents
 tech_agent = Agent(
     name="TechSupport",
-    model="gemini-2.5-flash",
+    model="gemini-3.5-flash-lite",
     instructions="Help customers troubleshoot technical issues.",
 )
 billing_agent = Agent(
     name="Billing",
-    model="gemini-2.5-flash",
+    model="gemini-3.5-flash-lite",
     instructions="Help customers with invoices, subscriptions, and payments.",
 )
 
 # 2. Frontline agent with autonomous peer handoffs
 receptionist = Agent(
     name="Receptionist",
-    model="gemini-2.5-flash",
+    model="gemini-3.5-flash-lite",
     instructions="Greet the customer and transfer them to TechSupport or Billing.",
     handoffs=[tech_agent, billing_agent],
 )
@@ -154,7 +154,7 @@ from chatflow_agent import Agent, Runner
 
 agent = Agent(
     name="Assistant",
-    model="gemini-2.5-flash",
+    model="gemini-3.5-flash-lite",
     instructions="Answer concisely.",
 )
 
@@ -401,7 +401,7 @@ runner = Runner(starting_agent=my_agent, api_key="AIzaSyYourGeminiKey")
 grok_agent = Agent(
     name="GrokSpecialist",
     provider="grok",
-    model="grok-2-latest",
+    model="grok-4.7",
     api_key="xai-your-key-here",
     instructions="You are a research specialist.",
 )
@@ -441,14 +441,21 @@ load_dotenv()
 
 | Provider | Engine | Environment Variable | `Agent` Configuration |
 | :--- | :--- | :--- | :--- |
-| **Google Gemini** | `GeminiEngine` | `GEMINI_API_KEY` | `model="gemini-2.5-flash"` |
-| **OpenAI** | `OpenAIEngine` | `OPENAI_API_KEY` | `provider="openai"`, `model="gpt-4o-mini"` |
-| **Anthropic Claude** | `AnthropicEngine` | `ANTHROPIC_API_KEY` | `provider="anthropic"`, `model="claude-3-5-sonnet-latest"` |
-| **xAI Grok** | `OpenAIEngine` | `XAI_API_KEY` | `provider="grok"`, `model="grok-2-latest"` |
+| **Google Gemini** | `GeminiEngine` | `GEMINI_API_KEY` | `model="gemini-3.5-flash-lite"` |
+| **OpenAI** | `OpenAIEngine` | `OPENAI_API_KEY` | `provider="openai"`, `model="gpt-5.4-mini"` |
+| **Anthropic Claude** | `AnthropicEngine` | `ANTHROPIC_API_KEY` | `provider="anthropic"`, `model="claude-sonnet-4-6"` |
+| **xAI Grok** | `OpenAIEngine` | `XAI_API_KEY` | `provider="grok"`, `model="grok-4.7"` |
 | **DeepSeek** | `OpenAIEngine` | `DEEPSEEK_API_KEY` | `provider="deepseek"`, `model="deepseek-chat"` |
 | **Groq** | `OpenAIEngine` | `GROQ_API_KEY` | `provider="groq"`, `model="llama-3.3-70b-versatile"` |
 | **Ollama (Local)** | `OpenAIEngine` | *None required* | `provider="ollama"`, `model="gemma2:9b"` |
 | **vLLM / Local Server** | `OpenAIEngine` | *None on `localhost`* | `base_url="http://localhost:8000/v1"`, `model="..."` |
+
+> [!NOTE]
+> **Tools with reasoning models.** According to each provider's documentation, the models in the table above are the ones recommended for tool calls, including handoffs. Two current limitations affect models that reason by default:
+> * `OpenAIEngine` uses Chat Completions and cannot send `reasoning_effort` yet. GPT-5.6 and GPT-6 models reason by default, and Chat Completions rejects their tools unless `reasoning_effort="none"` ([#302](https://github.com/GustavoBaranda/chatflow-agent/issues/302)). According to OpenAI's documentation, `gpt-5.4-mini` does not reason by default.
+> * `AnthropicEngine` does not keep Claude's thinking blocks between tool calls ([#303](https://github.com/GustavoBaranda/chatflow-agent/issues/303)). With models that think by default, such as Claude Sonnet 5.5 and 5.6, the reasoning is lost between calls, and the API can answer HTTP 400. According to Anthropic's documentation, `claude-sonnet-4-6` runs without thinking unless a request enables it.
+>
+> Recommended today for tools, according to each provider's documentation: `gemini-3.5-flash-lite`, `gpt-5.4-mini`, `claude-sonnet-4-6`, and `grok-4.7`.
 
 * **Built-in HTTPX Engines:** All engines (`GeminiEngine`, `OpenAIEngine`, and `AnthropicEngine`) are included out of the box with `pip install chatflow-agent`—no extra provider SDKs required.
 * **Additional Environment Variables:** `GeminiEngine` also accepts `GOOGLE_API_KEY` as a fallback and `GOOGLE_GEMINI_BASE_URL` for custom endpoints. `Ollama` optionally reads `OLLAMA_API_KEY`, and any `OpenAIEngine` preset honors `<PROVIDER>_BASE_URL` (e.g., `OPENAI_BASE_URL`, `OLLAMA_BASE_URL`).
@@ -509,7 +516,7 @@ from chatflow_agent import Agent, Runner
 
 support_agent = Agent(
     name="SupportBot",
-    model="gemini-2.5-flash",  # Or provider="openai", model="gpt-4o-mini"
+    model="gemini-3.5-flash-lite",  # Or provider="openai", model="gpt-5.4-mini"
     instructions="You are a helpful customer support agent for a retail store.",
 )
 
@@ -583,7 +590,7 @@ from chatflow_agent import Agent, Handoff, Runner
 
 tech_agent = Agent(
     name="TechSupport",
-    model="gemini-2.5-flash",
+    model="gemini-3.5-flash-lite",
     instructions="You diagnose hardware and software issues.",
 )
 
@@ -594,13 +601,13 @@ def run_diagnostics(device_id: str) -> str:
 
 billing_agent = Agent(
     name="Billing",
-    model="gemini-2.5-flash",
+    model="gemini-3.5-flash-lite",
     instructions="You handle invoices, subscriptions, and refund requests.",
 )
 
 concierge = Agent(
     name="Reception",
-    model="gemini-2.5-flash",
+    model="gemini-3.5-flash-lite",
     instructions="Greet customers and transfer to TechSupport or Billing as required.",
     handoffs=[tech_agent, billing_agent],
 )
@@ -921,6 +928,7 @@ if __name__ == "__main__":
 
 * **Fail-Closed HMAC Verification (`verify_signature=True` by default):** Validates `X-Hub-Signature-256` using `app_secret` on every `POST /webhook` request before parsing JSON.
 * **Payload Guards:** Enforces `max_body_size` (default 1 MB, returning HTTP 413 when exceeded or HTTP 411 when `Content-Length` is missing) and returns HTTP 400 for malformed or non-object JSON payloads.
+* **Graph API Version (`api_version="v26.0"` by default):** Outbound replies go to `https://graph.facebook.com/{api_version}/{phone_number_id}/messages`. Meta retires each Graph API version on a fixed schedule, and calls made with an expired version are served by the oldest version still available, which can change behavior without an error. Pin the version you have tested, for example `WhatsAppChannel(..., api_version="v27.0")`, and check [Meta's version schedule](https://developers.facebook.com/docs/graph-api/changelog/versions) before it expires. The default changed from `v21.0` (expires January 21, 2027) to `v26.0` in 0.5.1 ([#297](https://github.com/GustavoBaranda/chatflow-agent/issues/297)).
 * **Automatic Message Chunking & Outbound Retries:** Outbound replies exceeding 4,096 characters are split cleanly with `split_message()`, and transient network/rate-limit delivery errors are retried with exponential backoff (`max_outbound_retries=3`).
 
 > **Testing locally?** Use a tunnel like [ngrok](https://ngrok.com) (`ngrok http 8000`) or Cloudflare Tunnels to provide Meta with a public HTTPS URL (`https://your-domain.ngrok-free.app/webhook`).
