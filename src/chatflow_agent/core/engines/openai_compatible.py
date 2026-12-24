@@ -109,10 +109,17 @@ def _is_official_endpoint(base_url: str, official_base_url: str) -> bool:
 
 
 def _redact_url(url: str) -> str:
-    """Return scheme, host, port and path only, so error messages never echo userinfo or a query."""
+    """Return scheme, host, port and path only, so error messages never echo userinfo or a query.
+
+    Anything that is not an ``http``/``https`` URL with a host returns ``"<invalid URL>"``:
+    a malformed value such as ``"https:user:pw@host"`` has no host, and its credentials
+    would otherwise end up in the path.
+    """
     try:
         parsed = httpx.URL(url)
     except (httpx.InvalidURL, TypeError, ValueError):
+        return "<invalid URL>"
+    if parsed.scheme not in ("http", "https") or not parsed.host:
         return "<invalid URL>"
     return f"{parsed.scheme}://{parsed.netloc.decode('ascii', 'replace')}{parsed.path}"
 
