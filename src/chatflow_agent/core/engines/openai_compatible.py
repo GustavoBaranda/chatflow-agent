@@ -55,6 +55,14 @@ if TYPE_CHECKING:
 # spec sets no limit). No limit is known for the other OpenAI-compatible providers.
 _OPENAI_MAX_TOOL_CALL_ID_LENGTH = 40
 
+# finish_reason values (#310). OpenAI documents stop, length, tool_calls and content_filter;
+# DeepSeek adds insufficient_system_resource and aborted for an interrupted generation. A
+# truncated response keeps its text but never runs its tool calls; a filtered response is
+# discarded. Other values are logged.
+_NORMAL_FINISH_REASONS = frozenset({"stop", "tool_calls"})
+_TRUNCATED_FINISH_REASONS = frozenset({"length", "insufficient_system_resource", "aborted"})
+_DISCARDED_FINISH_REASONS = frozenset({"content_filter"})
+
 
 def _synthetic_tool_call_id() -> str:
     """Generate a collision-resistant fallback tool-call ID compatible with all providers.
@@ -654,11 +662,60 @@ class OpenAIEngine(BaseEngine):
 
             extracted_calls.append(ToolCall(id=call_id, name=func_name, args=parsed_args))
 
+        self._check_finish_reason(
+            first_choice.get("finish_reason"),
+            has_text=bool(text_content),
+            has_tool_calls=bool(extracted_calls),
+        )
+
         return EngineTurnResult(
             text=text_content,
             tool_calls=extracted_calls,
             raw_response=data,
             usage=usage,
+        )
+
+    def _check_finish_reason(
+        self, finish_reason: object, *, has_text: bool, has_tool_calls: bool
+    ) -> None:
+        """Raise or warn according to ``finish_reason`` (#310); messages carry no content."""
+        name = self.provider.upper()
+        if finish_reason is None:
+            return
+        if not isinstance(finish_reason, str):
+            logger.warning(
+                "%s returned a non-string finish_reason (%s); using the response as returned.",
+                name,
+                type(finish_reason).__name__,
+            )
+            return
+        if finish_reason in _NORMAL_FINISH_REASONS:
+            return
+        if finish_reason in _DISCARDED_FINISH_REASONS:
+            raise ProviderError(
+                f"{name} did not return a usable response (finish_reason={finish_reason}); "
+                "the response was discarded."
+            )
+        if finish_reason in _TRUNCATED_FINISH_REASONS:
+            if has_tool_calls:
+                raise ProviderError(
+                    f"{name} response was cut off (finish_reason={finish_reason}) while "
+                    "requesting tool calls; no tool was run."
+                )
+            if not has_text:
+                raise ProviderError(
+                    f"{name} response was cut off (finish_reason={finish_reason}) with no content."
+                )
+            logger.warning(
+                "%s response stopped early (finish_reason=%s); output may be truncated.",
+                name,
+                finish_reason,
+            )
+            return
+        logger.warning(
+            "%s returned an unhandled finish_reason=%r; using the response as returned.",
+            name,
+            finish_reason[:60],
         )
 
 
