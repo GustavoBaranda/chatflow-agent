@@ -23,6 +23,9 @@ from chatflow_agent.types import Message, Role
 
 USER_TEXT = "user-secret-transfer-request"
 MODEL_TEXT = "model-secret-partial-answer"
+# Tool argument checked against logs. Ten repeated digits: a random turn_id UUID
+# matching it is negligible (about 1e-11), unlike the "500" that flaked in CI.
+AMOUNT = 7_777_777_777
 SESSION = "stop-reason-session"
 LOGGER = "chatflow_agent.engine.anthropic"
 
@@ -38,7 +41,7 @@ def _text(text: str = MODEL_TEXT) -> dict[str, Any]:
     return {"type": "text", "text": text}
 
 
-def _tool_use(amount: int = 500) -> dict[str, Any]:
+def _tool_use(amount: int = AMOUNT) -> dict[str, Any]:
     return {"type": "tool_use", "id": "toolu_1", "name": "transfer_money", "input": {"amount": amount}}
 
 
@@ -82,7 +85,7 @@ async def _generate(body: dict[str, Any]) -> Any:
 def _assert_no_conversation_in(text: str) -> None:
     assert USER_TEXT not in text
     assert MODEL_TEXT not in text
-    assert "500" not in text
+    assert str(AMOUNT) not in text
 
 
 def _assert_no_conversation_logged(caplog: pytest.LogCaptureFixture) -> None:
@@ -266,7 +269,7 @@ async def test_tool_use_stop_still_runs_the_tool() -> None:
 
     response = await runner.run_async(SESSION, USER_TEXT)
 
-    assert calls == [500]
+    assert calls == [AMOUNT]
     assert response.content == "sent"
 
 
