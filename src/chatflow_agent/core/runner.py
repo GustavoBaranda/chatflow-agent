@@ -6,7 +6,6 @@ import copy
 import functools
 import logging
 import math
-import re
 import sys
 import threading
 import time
@@ -16,6 +15,7 @@ from contextlib import asynccontextmanager
 from types import TracebackType
 from typing import Any, NamedTuple, TypeVar, cast
 
+from chatflow_agent.core._redaction import mask_session_id
 from chatflow_agent.core._sync_work import (
     _is_running_sync_work,
     _track_sync_work,
@@ -52,14 +52,8 @@ from chatflow_agent.types import (
 logger = logging.getLogger("chatflow_agent.runner")
 
 _T = TypeVar("_T")
-_PHONE_SESSION_ID_PATTERN = re.compile(r"\+?\d{7,15}")
-
-
-def _mask_session_id_for_log(session_id: str) -> str:
-    """Mask phone-number-like session IDs in logs using the same rule as WhatsAppChannel."""
-    if _PHONE_SESSION_ID_PATTERN.fullmatch(session_id):
-        return f"{session_id[:4]}***{session_id[-3:]}"
-    return session_id
+# Phone-number-like session IDs are masked in logs; the rule is shared with the stores (#312).
+_mask_session_id_for_log = mask_session_id
 
 
 def _usage_log_fields(usage: TurnUsage | None) -> dict[str, int]:
