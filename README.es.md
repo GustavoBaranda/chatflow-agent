@@ -26,7 +26,7 @@ pip install chatflow-agent
 `chatflow-agent` es un framework asíncrono de Python diseñado para orquestar flujos conversacionales multi-agente en canales de mensajería reales. Inspirado en patrones ligeros de transferencia entre agentes (handoffs), combina motores LLM multi-proveedor con candados de concurrencia por sesión, reversión transaccional ante fallos (rollback), persistencia en SQLite y conectores integrados para **WhatsApp (Meta Cloud API)**, **Telegram** y **CLI**, además de una aplicación de ejemplo para webhooks personalizados.
 
 > [!NOTE]
-> **Novedades en `0.5.1` (Beta, 2026-12-24):** correcciones para la Beta `0.5`. Un `Agent` con un `provider` que no sea Gemini o con un `base_url` ahora tiene que indicar `model`: si lo omites, lanza `ConfigurationError` al crearse, en lugar de enviar un modelo de Gemini a ese proveedor. Las llamadas a tools y las transferencias con Gemini conservan el `thoughtSignature` que Gemini exige, el modelo de Gemini por defecto ahora es `gemini-3.5-flash-lite`, los ejemplos usan IDs de modelos vigentes, `WhatsAppChannel` usa la Graph API `v26.0` por defecto y una nota nueva explica los límites actuales de las tools con modelos de razonamiento. Consulta el [registro de `0.5.1`](CHANGELOG.md#051---2026-12-24-1). Para actualizar desde `0.4.x` sigue siendo necesaria la [guía de migración a 0.5](docs/es/MIGRATION_0.5.md).
+> **Novedades en `0.5.2` (Beta, 2026-12-25):** correcciones para la Beta `0.5`. Los motores ahora revisan por qué terminó una respuesta: ninguna tool se ejecuta desde una respuesta truncada, y las respuestas rechazadas, filtradas o mal formadas lanzan `ProviderError` en lugar de guardarse como un turno exitoso. Las llamadas después de un handoff en la misma respuesta se omiten, `OpenAIEngine` falla antes de enviar cuando un endpoint oficial no tiene API key y `TelegramChannel` ya no envía el fallback después de una respuesta cuya entrega quedó en duda. `WhatsAppChannel` conserva los mensajes anteriores de una entrega cuando falla una escritura de deduplicación posterior, enmascara los números de teléfono en los logs de errores en segundo plano y lanza `ConfigurationError` cuando falta `app_secret`. No se eliminó ni se renombró ninguna API pública. Consulta el [registro de `0.5.2`](CHANGELOG.md#052---2026-12-25-1). Para actualizar desde `0.4.x` sigue siendo necesaria la [guía de migración a 0.5](docs/es/MIGRATION_0.5.md).
 
 ![Arquitectura de chatflow-agent: Canales de Entrada (WhatsApp, Telegram, Webhook, CLI) conectados a Runner y Memoria de Sesión, orquestando un Agente Triage y un Especialista con handoff autónomo entre pares y herramientas @agent.tool](https://raw.githubusercontent.com/GustavoBaranda/chatflow-agent/main/docs/images/architecture-es.png)
 
@@ -65,7 +65,7 @@ pip install chatflow-agent
 
 ## Alcance y limitaciones
 
-`chatflow-agent` 0.5.1 ejecuta un turno completo dentro de un proceso. La lista siguiente es ese contrato. No es un calendario de funciones posteriores. Los mecanismos están en [Alcance y límites](docs/es/ARCHITECTURE.md#alcance-y-límites). Lo que se observa al alcanzar un límite está en [Solución de problemas](docs/es/TROUBLESHOOTING.md).
+`chatflow-agent` 0.5.2 ejecuta un turno completo dentro de un proceso. La lista siguiente es ese contrato. No es un calendario de funciones posteriores. Los mecanismos están en [Alcance y límites](docs/es/ARCHITECTURE.md#alcance-y-límites). Lo que se observa al alcanzar un límite está en [Solución de problemas](docs/es/TROUBLESHOOTING.md).
 
 * **Turnos completos.** `Runner.run_async()` termina un turno y devuelve un `AgentResponse`, o restaura el checkpoint y lanza. `BaseEngine.generate_turn_async()` devuelve un `EngineTurnResult` (`text`, `tool_calls`, `raw_response` y `usage` opcional) cuando la respuesta del proveedor está completa. No hay un método de streaming de tokens.
 * **Concurrencia.** Los turnos de una sesión toman un `asyncio.Lock` para una instancia de almacén y un bucle de eventos en ejecución. Otras sesiones pueden avanzar. `SessionStore` lanza `CrossLoopTurnError` cuando esa sesión ya está en uso en otro bucle. `SQLiteSessionStore` no lanza ese error, y los turnos de bucles distintos pueden intercalarse. Los procesos separados y las instancias de almacén distintas no se coordinan.
@@ -370,6 +370,24 @@ print(f"[{response.active_agent_name}]: {response.content}")
         <a href="https://github.com/curforever">
           <img src="https://avatars.githubusercontent.com/u/77817413?v=4&s=100" width="64" height="64" alt="@curforever" /><br />
           <sub><b>@curforever</b></sub>
+        </a>
+      </td>
+      <td align="center" valign="top" width="16.66%">
+        <a href="https://github.com/pranaykhodade1922-dot">
+          <img src="https://avatars.githubusercontent.com/u/230861847?v=4&s=100" width="64" height="64" alt="@pranaykhodade1922-dot" /><br />
+          <sub><b>@pranaykhodade1922-dot</b></sub>
+        </a>
+      </td>
+      <td align="center" valign="top" width="16.66%">
+        <a href="https://github.com/saifofficial0778-svg">
+          <img src="https://avatars.githubusercontent.com/u/243795448?v=4&s=100" width="64" height="64" alt="@saifofficial0778-svg" /><br />
+          <sub><b>@saifofficial0778-svg</b></sub>
+        </a>
+      </td>
+      <td align="center" valign="top" width="16.66%">
+        <a href="https://github.com/volkan-creator">
+          <img src="https://avatars.githubusercontent.com/u/79569887?v=4&s=100" width="64" height="64" alt="@volkan-creator" /><br />
+          <sub><b>@volkan-creator</b></sub>
         </a>
       </td>
     </tr>
