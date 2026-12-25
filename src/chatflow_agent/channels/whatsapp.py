@@ -214,7 +214,7 @@ class WhatsAppChannel(BaseChannel):
         # SEC-01: Fail-closed — require app_secret when signature verification is active.
         # BREAKING CHANGE from v0.1.x: app_secret was previously optional and silently ignored.
         if verify_signature and not app_secret:
-            raise ValueError(
+            raise ConfigurationError(
                 "WhatsAppChannel requires 'app_secret' when verify_signature=True (the default). "
                 "Provide your Meta app secret via app_secret=os.environ['WHATSAPP_APP_SECRET'], "
                 "or explicitly pass verify_signature=False for local development/testing only."
