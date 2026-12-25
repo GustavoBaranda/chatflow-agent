@@ -1294,16 +1294,12 @@ class Runner:
                 tool_calls_executed=tool_calls_executed,
             )
 
-        except asyncio.CancelledError:
-            await self._roll_back(
-                session,
-                checkpoint_history,
-                checkpoint_agent,
-                checkpoint_metadata,
-                turn_id=active_turn_id,
-            )
+        except GeneratorExit:
+            # The coroutine is being closed: it cannot await the restore.
             raise
-        except Exception:
+        except BaseException:
+            # Any error, cancellation, or exit (SystemExit, KeyboardInterrupt raised by an
+            # async tool, #317) restores the checkpoint, then propagates unchanged.
             await self._roll_back(
                 session,
                 checkpoint_history,
