@@ -511,6 +511,9 @@ class SQLiteSessionContext(SessionContext):
         # The store that created this context (disk or memory). It supplies the shared
         # session lock and the agent resolver used by refresh().
         self._owner = owner
+        # Resolver of the Runner that loaded this context; refresh() uses it so a context
+        # keeps resolving its own graph even when other runners share the store.
+        self._agent_resolver: Callable[[str], Agent | None] | None = None
         self._default_agent = default_agent if default_agent is not None else initial_agent
         self._lock_loop: asyncio.AbstractEventLoop | None = None
         # Turn journal, active between refresh() and restore_history()/commit_turn():
@@ -595,11 +598,15 @@ class SQLiteSessionContext(SessionContext):
         metadata = json.loads(metadata_json) if metadata_json else {}
         # Same resolution as SQLiteSessionStore.get_or_create().
         active_agent = self._default_agent
-        resolver = self._owner._agent_resolver if self._owner is not None else None
+        resolver = self._agent_resolver
+        if resolver is None and self._owner is not None:
+            resolver = self._owner._agent_resolver
         if resolver is not None:
             resolved = resolver(agent_name)
             if resolved is not None:
                 active_agent = resolved
+            else:
+                _warn_unresolved_agent(self.session_id, agent_name)
 
         self.history = history
         self.metadata = metadata
@@ -1297,7 +1304,11 @@ class SQLiteSessionStore(BaseSessionStore):
         self.close()
 
     def set_agent_resolver(self, resolver: Callable[[str], Agent | None]) -> None:
-        """Register a resolver callback to map agent names from SQLite back to Agent instances."""
+        """Register a store-level resolver for agent names read from SQLite.
+
+        Used when a load does not pass ``agent_resolver``. The last resolver set wins, so
+        ``Runner`` passes its own resolver per load instead.
+        """
         self._ensure_open()
         self._agent_resolver = resolver
 
@@ -1401,9 +1412,16 @@ class SQLiteSessionStore(BaseSessionStore):
         session_id: str,
         default_agent: Agent,
         metadata: dict[str, Any] | None = None,
+        *,
+        agent_resolver: Callable[[str], Agent | None] | None = None,
     ) -> SessionContext:
-        """Retrieve existing session from SQLite or atomically insert and initialize a new one."""
+        """Retrieve existing session from SQLite or atomically insert and initialize a new one.
+
+        ``agent_resolver`` maps stored agent names to the caller's agents for this context only;
+        without it the store-level resolver is used.
+        """
         self._ensure_open()
+        resolver = agent_resolver if agent_resolver is not None else self._agent_resolver
         meta_json = dumps_json(metadata or {}, what="Session metadata")
         check_finite_json(metadata or {}, what="Session metadata")
         with self._connection() as conn:
@@ -1429,10 +1447,12 @@ class SQLiteSessionStore(BaseSessionStore):
             agent_name = row["active_agent_name"]
             meta = json.loads(row["metadata_json"]) if row["metadata_json"] else {}
             active_agent = default_agent
-            if self._agent_resolver:
-                resolved = self._agent_resolver(agent_name)
+            if resolver is not None:
+                resolved = resolver(agent_name)
                 if resolved is not None:
                     active_agent = resolved
+                elif agent_name != default_agent.name:
+                    _warn_unresolved_agent(session_id, agent_name)
 
             msg_rows = conn.execute(
                 "SELECT id, message_json FROM chatflow_messages WHERE session_id = ? ORDER BY id ASC",
@@ -1452,14 +1472,21 @@ class SQLiteSessionStore(BaseSessionStore):
                 owner=self,
                 default_agent=default_agent,
             )
+            context._agent_resolver = agent_resolver
             context._checkpoint_agent_name = agent_name
             context._checkpoint_metadata_json = row["metadata_json"]
             context._checkpoint_row_ids = {r["id"] for r in msg_rows}
             return context
 
-    def get(self, session_id: str) -> SessionContext | None:
+    def get(
+        self,
+        session_id: str,
+        *,
+        agent_resolver: Callable[[str], Agent | None] | None = None,
+    ) -> SessionContext | None:
         """Fetch session by ID if it exists in SQLite."""
         self._ensure_open()
+        resolver = agent_resolver if agent_resolver is not None else self._agent_resolver
         with self._connection() as conn:
             conn.execute("BEGIN")
             row = conn.execute(
@@ -1476,13 +1503,15 @@ class SQLiteSessionStore(BaseSessionStore):
             ).fetchall()
 
         active_agent = None
-        if self._agent_resolver:
-            active_agent = self._agent_resolver(agent_name)
+        if resolver is not None:
+            active_agent = resolver(agent_name)
+            if active_agent is None:
+                _warn_unresolved_agent(session_id, agent_name)
         if active_agent is None:
             active_agent = Agent(name=agent_name, instructions="", model=DEFAULT_GEMINI_MODEL)
 
         history = [Message.model_validate_json(r["message_json"]) for r in msg_rows]
-        return SQLiteSessionContext(
+        context = SQLiteSessionContext(
             session_id=session_id,
             initial_agent=active_agent,
             db_path=self._conn_path,
@@ -1494,6 +1523,8 @@ class SQLiteSessionStore(BaseSessionStore):
             owner=self,
             default_agent=active_agent,
         )
+        context._agent_resolver = agent_resolver
+        return context
 
     def delete(self, session_id: str) -> bool:
         """Remove a session and its message history from SQLite."""
@@ -1526,6 +1557,16 @@ def _offloads_blocking_io(store: object) -> bool:
     event loop exactly as before, so their code never has to be thread-safe.
     """
     return type(store) is SQLiteSessionStore and not store._in_memory
+
+
+def _warn_unresolved_agent(session_id: str, agent_name: str) -> None:
+    """Report a stored active agent that the caller's graph cannot resolve."""
+    logger.warning(
+        "Session %s: stored active agent %r is not in the runner's agent graph; "
+        "falling back to the default agent.",
+        mask_session_id(session_id),
+        agent_name,
+    )
 
 
 async def _run_blocking(store: object, call: Callable[[], _T], *, must_run: bool = False) -> _T:
