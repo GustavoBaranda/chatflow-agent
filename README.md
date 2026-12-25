@@ -15,7 +15,7 @@
 [![Code style: ruff](https://img.shields.io/badge/code%20style-ruff-000000.svg)](https://github.com/astral-sh/ruff)
 [![Checked with mypy](https://img.shields.io/badge/mypy-checked-blue.svg)](https://mypy-lang.org/)
 
-🌐 **Language:** **English** | [Español](README.es.md) · [Scope and limits](#scope-and-limits) · [Architecture](docs/ARCHITECTURE.md) · [Troubleshooting](docs/TROUBLESHOOTING.md) · [Changelog](CHANGELOG.md) · [Contributing](#-contributing) · [PyPI Package](https://pypi.org/project/chatflow-agent/) · [Report Issue](https://github.com/GustavoBaranda/chatflow-agent/issues)
+🌐 **Language:** **English** | [Español](README.es.md) · [Scope and limits](#scope-and-limits) · [Architecture](docs/ARCHITECTURE.md) · [Troubleshooting](docs/TROUBLESHOOTING.md) · [Changelog](CHANGELOG.md) · [Contributing](#-contributing) · [PyPI Package](https://pypi.org/project/chatflow-agent/) · [Discussions](https://github.com/GustavoBaranda/chatflow-agent/discussions) · [Report Issue](https://github.com/GustavoBaranda/chatflow-agent/issues)
 
 > **Build autonomous multi-agent swarms for WhatsApp, Telegram, custom webhook applications, and CLI in Python with a lightweight, provider-agnostic core.**
 
@@ -1116,6 +1116,8 @@ If you would like to help improve `chatflow-agent`, check out our open issues:
 * 🟢 **[Good First Issues](https://github.com/GustavoBaranda/chatflow-agent/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)** — Well-scoped tasks ideal for first-time contributors.
 * 🟡 **[Help Wanted](https://github.com/GustavoBaranda/chatflow-agent/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22)** — Intermediate and advanced tasks looking for assistance.
 * 📋 **[All Open Issues](https://github.com/GustavoBaranda/chatflow-agent/issues)** — Browse all open bug reports, enhancements, and contribution opportunities.
+
+Have a question, an idea, or a project to show? Use [Q&A](https://github.com/GustavoBaranda/chatflow-agent/discussions/categories/q-a), [Ideas](https://github.com/GustavoBaranda/chatflow-agent/discussions/categories/ideas), or [Show and tell](https://github.com/GustavoBaranda/chatflow-agent/discussions/categories/show-and-tell) in GitHub Discussions.
 
 Please read our **[Contributing Guide](CONTRIBUTING.md)** before submitting a Pull Request for setup instructions, code style (`ruff`, `mypy --strict`), and test requirements (`pytest`).
 
