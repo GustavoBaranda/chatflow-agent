@@ -10,7 +10,7 @@ This document describes the internal architecture, runtime invariants, concurren
 
 ## Scope and limits
 
-`chatflow-agent` 0.5.1 guarantees one complete turn inside one process. The items below are limits of this implementation. They are not a list of work committed for a later version. The README states the same contract in [Scope and limits](../README.md#scope-and-limits). Later sections describe the mechanisms; this section is the boundary.
+`chatflow-agent` 0.5.2 guarantees one complete turn inside one process. The items below are limits of this implementation. They are not a list of work committed for a later version. The README states the same contract in [Scope and limits](../README.md#scope-and-limits). Later sections describe the mechanisms; this section is the boundary.
 
 ### Complete turns
 

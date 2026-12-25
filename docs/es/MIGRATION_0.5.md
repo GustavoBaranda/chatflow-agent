@@ -2,6 +2,11 @@
 
 # Migrar a 0.5.0
 
+> Esta guía cubre la actualización de `0.4.x` a `0.5.0`. Las versiones `0.5.x` posteriores se
+> describen en el [registro de cambios](../../CHANGELOG.md): `0.5.1` exige `model` en un `Agent`
+> con un `provider` que no sea Gemini o con un `base_url`, y `0.5.2` cambia varios caminos de
+> error sin eliminar ni renombrar ninguna API pública.
+
 ## Agotar las iteraciones de herramientas lanza `MaxIterationsError`
 
 En 0.4.x, alcanzar `max_tool_iterations` guardaba un mensaje interno como
