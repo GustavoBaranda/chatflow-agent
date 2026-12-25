@@ -87,7 +87,7 @@ Una configuración de proveedor inválida falla al crear el `Agent`. El `Runner`
 
 ## Webhook de WhatsApp
 
-### `ValueError` al crear `WhatsAppChannel`
+### `ConfigurationError` al crear `WhatsAppChannel`
 
 ```text
 WhatsAppChannel requires 'app_secret' when verify_signature=True (the default). ...

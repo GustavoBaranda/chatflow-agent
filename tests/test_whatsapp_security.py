@@ -11,6 +11,7 @@ from chatflow_agent.channels.whatsapp import WhatsAppChannel
 from chatflow_agent.core.agent import Agent
 from chatflow_agent.core.engine import EngineTurnResult, GeminiEngine
 from chatflow_agent.core.runner import Runner
+from chatflow_agent.exceptions import ConfigurationError
 
 APP_SECRET = "test_app_secret_xyz"
 VERIFY_TOKEN = "test_verify_token"
@@ -61,10 +62,12 @@ SAMPLE_PAYLOAD = {
 }
 
 
-# ── SEC-01: Fail-closed: no app_secret raises ValueError ──────────────────────
+# ── SEC-01: Fail-closed: no app_secret raises ConfigurationError (ValueError) ──
 
 def test_fail_closed_raises_without_app_secret() -> None:
-    """WhatsAppChannel MUST raise ValueError when app_secret is omitted and verify_signature=True."""
+    """WhatsAppChannel MUST raise ConfigurationError (and ValueError) without app_secret."""
+    with pytest.raises(ConfigurationError, match="app_secret"):
+        WhatsAppChannel(verify_token=VERIFY_TOKEN)
     with pytest.raises(ValueError, match="app_secret"):
         WhatsAppChannel(verify_token=VERIFY_TOKEN)
 
