@@ -233,6 +233,7 @@ async def test_multiturn_gemini_to_anthropic_handoff_sends_unique_tool_use_ids()
     claude = Agent(
         name="Claude",
         instructions="Finish.",
+        model="claude-sonnet-4-6",
         engine=AnthropicEngine(api_key="ant-test", http_client=an_client),
     )
     triage = Agent(
@@ -281,6 +282,7 @@ async def test_multiturn_gemini_to_openai_handoff_sends_unique_valid_ids() -> No
     gpt = Agent(
         name="GPT",
         instructions="Finish.",
+        model="gpt-5.4-mini",
         engine=OpenAIEngine(api_key="sk-test", http_client=oa_client),
     )
     triage = Agent(
@@ -331,6 +333,7 @@ async def test_roundtrip_gemini_anthropic_gemini_omits_gemini_synthetic_and_keep
     claude = Agent(
         name="Claude",
         instructions="Hand back.",
+        model="claude-sonnet-4-6",
         engine=AnthropicEngine(api_key="ant-test", http_client=an_client),
     )
     triage = Agent(
@@ -529,6 +532,7 @@ async def test_openai_to_gemini_handoff_preserves_openai_synthetic_ids() -> None
     triage = Agent(
         name="Triage",
         instructions="Route.",
+        model="gpt-5.4-mini",
         tools=[lookup],
         handoffs=[gemini_agent],
         engine=OpenAIEngine(api_key="sk-test", http_client=oa_client),
