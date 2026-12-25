@@ -26,7 +26,7 @@ pip install chatflow-agent
 `chatflow-agent` is an async-first Python framework for orchestrating multi-agent conversational workflows across real-world messaging channels. Inspired by lightweight agent handoff patterns, it combines provider-agnostic LLM engines with built-in concurrency locks, transactional turn rollbacks, SQLite persistence, and turnkey channel adapters for **WhatsApp (Meta Cloud API)**, **Telegram**, and **CLI**, plus a custom webhook example application.
 
 > [!NOTE]
-> **What's New in `0.5.1` (Beta, 2026-12-24):** Fixes for the `0.5` Beta. An `Agent` with a non-Gemini `provider` or a `base_url` must now set `model`: omitting it raises `ConfigurationError` when the agent is created, instead of sending a Gemini model to that provider. Gemini tool calls and handoffs keep the `thoughtSignature` Gemini requires, the default Gemini model is now `gemini-3.5-flash-lite`, the examples use current model IDs, `WhatsAppChannel` defaults to Graph API `v26.0`, and a new note explains the current limits of tools with reasoning models. See the [0.5.1 changelog](CHANGELOG.md#051---2026-12-24). Upgrading from `0.4.x` still requires the [0.5 migration guide](docs/MIGRATION_0.5.md).
+> **What's New in `0.5.2` (Beta, 2026-12-25):** Fixes for the `0.5` Beta. Engines now check why a response ended: no tool runs from a truncated response, and refused, filtered, or malformed responses raise `ProviderError` instead of being stored as a successful turn. Calls after a handoff in the same response are skipped, `OpenAIEngine` fails before sending when an official endpoint has no API key, and `TelegramChannel` no longer sends the fallback after a reply whose delivery is uncertain. `WhatsAppChannel` keeps the earlier messages of a delivery when a later deduplication write fails, masks phone numbers in background error logs, and raises `ConfigurationError` when `app_secret` is missing. No public API was removed or renamed. See the [0.5.2 changelog](CHANGELOG.md#052---2026-12-25). Upgrading from `0.4.x` still requires the [0.5 migration guide](docs/MIGRATION_0.5.md).
 
 ![chatflow-agent Architecture: Input Channels (WhatsApp, Telegram, Webhook, CLI) connected to Runner and Session Memory, orchestrating a Triage Agent and a Specialist Agent with autonomous peer handoff and @agent.tool actions](https://raw.githubusercontent.com/GustavoBaranda/chatflow-agent/main/docs/images/architecture-en.png)
 
@@ -65,7 +65,7 @@ pip install chatflow-agent
 
 ## Scope and limits
 
-`chatflow-agent` 0.5.1 runs one complete turn inside one process. The list below is that contract. It is not a schedule of later features. Mechanisms are in [Scope and limits](docs/ARCHITECTURE.md#scope-and-limits). What you see when a limit is hit is in [Troubleshooting](docs/TROUBLESHOOTING.md).
+`chatflow-agent` 0.5.2 runs one complete turn inside one process. The list below is that contract. It is not a schedule of later features. Mechanisms are in [Scope and limits](docs/ARCHITECTURE.md#scope-and-limits). What you see when a limit is hit is in [Troubleshooting](docs/TROUBLESHOOTING.md).
 
 * **Complete turns.** `Runner.run_async()` finishes a turn and returns one `AgentResponse`, or restores the checkpoint and raises. `BaseEngine.generate_turn_async()` returns one `EngineTurnResult` (`text`, `tool_calls`, `raw_response`, and optional `usage`) after the provider response is complete. There is no token-streaming method.
 * **Concurrency.** Turns of one session take an `asyncio.Lock` for one store instance and one running event loop. Other sessions can proceed. `SessionStore` raises `CrossLoopTurnError` when that session is already in use on another loop. `SQLiteSessionStore` does not raise that error, and turns from different loops can interleave. Separate processes and store instances are not coordinated.
@@ -370,6 +370,24 @@ print(f"[{response.active_agent_name}]: {response.content}")
         <a href="https://github.com/curforever">
           <img src="https://avatars.githubusercontent.com/u/77817413?v=4&s=100" width="64" height="64" alt="@curforever" /><br />
           <sub><b>@curforever</b></sub>
+        </a>
+      </td>
+      <td align="center" valign="top" width="16.66%">
+        <a href="https://github.com/pranaykhodade1922-dot">
+          <img src="https://avatars.githubusercontent.com/u/230861847?v=4&s=100" width="64" height="64" alt="@pranaykhodade1922-dot" /><br />
+          <sub><b>@pranaykhodade1922-dot</b></sub>
+        </a>
+      </td>
+      <td align="center" valign="top" width="16.66%">
+        <a href="https://github.com/saifofficial0778-svg">
+          <img src="https://avatars.githubusercontent.com/u/243795448?v=4&s=100" width="64" height="64" alt="@saifofficial0778-svg" /><br />
+          <sub><b>@saifofficial0778-svg</b></sub>
+        </a>
+      </td>
+      <td align="center" valign="top" width="16.66%">
+        <a href="https://github.com/volkan-creator">
+          <img src="https://avatars.githubusercontent.com/u/79569887?v=4&s=100" width="64" height="64" alt="@volkan-creator" /><br />
+          <sub><b>@volkan-creator</b></sub>
         </a>
       </td>
     </tr>

@@ -16,6 +16,51 @@ Versioning / Versionado: [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-25
+
+Fixes for the `0.5` Beta. No public name, parameter, or default was removed or renamed. Several failure paths now behave differently: they are listed under "Changed".
+
+### Changed
+
+- **Engines check why a response ended** ([#310](https://github.com/GustavoBaranda/chatflow-agent/issues/310)). `AnthropicEngine` reads `stop_reason`, `OpenAIEngine` reads `choices[0].finish_reason`, and `GeminiEngine` reads `candidates[0].finishReason`. A truncated response (`max_tokens`, `model_context_window_exceeded`, `length`, `MAX_TOKENS`, and the other values listed in the README) that contains tool calls raises `ProviderError`, and no tool runs. A truncated response with no text raises `ProviderError` instead of becoming an empty reply. Truncated text without tool calls is kept and logged at `WARNING`. Refused, filtered, blocked, or malformed responses raise `ProviderError`: Anthropic `refusal` and `schema_enforcement_failed`, OpenAI `content_filter`, Gemini `SAFETY`, `RECITATION`, `BLOCKLIST`, `PROHIBITED_CONTENT`, `SPII`, `MALFORMED_FUNCTION_CALL`, and the other blocked and malformed reasons Google documents. Other values are logged and the response is used as before. The turn rolls back, `TelegramChannel` and `WhatsAppChannel` send `fallback_message`, and errors and logs never include conversation content.
+- **Calls after a handoff in the same response are skipped** ([#313](https://github.com/GustavoBaranda/chatflow-agent/issues/313)). Calls before the handoff run as before. After the first successful handoff, the remaining calls of that response run neither with the previous agent nor with the new one; each gets an error `ToolResult` saying it was skipped because of the transfer, and the new agent decides on its own turn. With two handoffs in one response, only the first applies. `tool_calls_executed` no longer lists the skipped calls.
+- **`OpenAIEngine` fails before sending when an official endpoint has no API key** ([#314](https://github.com/GustavoBaranda/chatflow-agent/issues/314)). Without `api_key` and without the provider's variable (`OPENAI_API_KEY`, `XAI_API_KEY`, `DEEPSEEK_API_KEY`, or `GROQ_API_KEY`), the engine raises `ProviderError` naming the variable instead of sending an unauthenticated request. `api_key=""`, Ollama, local endpoints, and custom endpoints are unchanged.
+- **`TelegramChannel` does not send the fallback after an uncertain delivery** ([#311](https://github.com/GustavoBaranda/chatflow-agent/issues/311)). When a successful turn's reply cannot be sent, `TimedOut` and any other `NetworkError` send no `fallback_message` and are not retried, because the reply may have reached the chat. `Forbidden` (for example, the user blocked the bot) is only logged. `BadRequest` and other errors send `fallback_message` if no chunk was delivered yet. Turns that fail or time out still send it.
+- **`WhatsAppChannel` raises `ConfigurationError` when `app_secret` is missing** ([#318](https://github.com/GustavoBaranda/chatflow-agent/issues/318)). `ConfigurationError` subclasses `ValueError`, so code that catches `ValueError` keeps working.
+
+### Fixed
+
+- **A failed deduplication write no longer drops the earlier messages of a WhatsApp delivery** ([#309](https://github.com/GustavoBaranda/chatflow-agent/issues/309)). When recording a later `wamid` failed, the webhook raised, FastAPI discarded the background turns already queued for the earlier messages, and Meta's retry skipped them as duplicates. The webhook now returns HTTP 500 with `detail` and `messages_queued`: the earlier messages run once and the retry processes only the missing ones. A store error other than `MessageDedupNotSupportedError`, such as a SQLite database locked past `busy_timeout`, returns `detail` `Message deduplication failed`.
+- **A tool result that cannot be encoded becomes a tool error** ([#315](https://github.com/GustavoBaranda/chatflow-agent/issues/315)). A result with a circular reference or a non-string dict key used to make the whole turn raise `JsonCodecError` after the tool had run. It now becomes an error `ToolResult` with the turn's `trace_id`, and the turn continues. The raw value is neither logged nor sent to the model.
+- **A custom store or engine that evaluates as false is used as given** ([#316](https://github.com/GustavoBaranda/chatflow-agent/issues/316)). `Runner` and `WhatsAppChannel` check for `None` instead of truthiness, so a store with `__len__` returning 0 is not replaced and still deduplicates webhook messages.
+- **`SystemExit` and `KeyboardInterrupt` raised by an async tool roll the turn back** ([#317](https://github.com/GustavoBaranda/chatflow-agent/issues/317)). The in-memory `SessionStore` no longer keeps a model tool call without a result. The exceptions still propagate unchanged.
+
+### Security
+
+- **Phone numbers are masked in WhatsApp background errors and SQLite warnings** ([#312](https://github.com/GustavoBaranda/chatflow-agent/issues/312)). A background turn's error is logged with its class and its traceback, chained causes included, with the sender's number masked, and without `exc_info`. The two `SQLiteSessionStore` warnings that logged the raw session ID use the runner's masking. Errors raised to callers, such as `SessionDeletedError`, keep the full session ID.
+
+### Documentation
+
+- **The Telegram examples exit when `TELEGRAM_BOT_TOKEN` is missing** ([#319](https://github.com/GustavoBaranda/chatflow-agent/issues/319)), before opening the session store.
+- **The README and `docs/` describe the new behavior**: the "Truncated and refused responses" section, Telegram reply delivery errors, calls after a handoff, the WhatsApp admission errors, and the missing OpenAI key in the troubleshooting guide, in English and Spanish.
+
+### Tests
+
+- **A flaky cross-loop lock test compares lock objects** ([#332](https://github.com/GustavoBaranda/chatflow-agent/pull/332)). It compared `id()` values of two locks from sequential event loops, which CPython can reuse once the first lock is freed.
+
+### Contributors
+
+We thank the 3 community contributors whose merged pull requests are included since `0.5.1`. Each pull request was reviewed and merged by repository maintainer [@GustavoBaranda](https://github.com/GustavoBaranda).
+
+- [@pranaykhodade1922-dot](https://github.com/pranaykhodade1922-dot) — [#324](https://github.com/GustavoBaranda/chatflow-agent/pull/324): Raised `ConfigurationError` when `WhatsAppChannel` has no `app_secret`, and updated the docs.
+- [@saifofficial0778-svg](https://github.com/saifofficial0778-svg) — [#325](https://github.com/GustavoBaranda/chatflow-agent/pull/325): Made the Telegram examples exit with a clear message when `TELEGRAM_BOT_TOKEN` is missing.
+- [@volkan-creator](https://github.com/volkan-creator) — [#330](https://github.com/GustavoBaranda/chatflow-agent/pull/330): Used explicit `None` checks for the session store and engine in `Runner` and `WhatsAppChannel`.
+
+### Known issues
+
+- `Agent(engine=OpenAIEngine(...))` or `Runner(engine=...)` with an `OpenAIEngine` or `AnthropicEngine` and an agent without `model` still sends the default Gemini model ([#301](https://github.com/GustavoBaranda/chatflow-agent/issues/301)). Pass `model` explicitly.
+- Two `Runner` instances with different agent graphs on one `SQLiteSessionStore` can change each other's active agent ([#320](https://github.com/GustavoBaranda/chatflow-agent/issues/320)). Use one store per `Runner` until the fix is released.
+
 ## [0.5.1] - 2026-12-24
 
 Fixes for the `0.5` Beta. One change can break existing code: an `Agent` with a non-Gemini `provider` or a `base_url` must now set `model` (see the first entry).
@@ -377,6 +422,51 @@ If you are upgrading from v0.2.0:
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-25
+
+Correcciones para la Beta `0.5`. No se eliminó ni se renombró ningún nombre, parámetro o valor por defecto público. Varios caminos de error ahora se comportan distinto: están en "Cambiado".
+
+### Cambiado
+
+- **Los motores revisan por qué terminó una respuesta** ([#310](https://github.com/GustavoBaranda/chatflow-agent/issues/310)). `AnthropicEngine` lee `stop_reason`, `OpenAIEngine` lee `choices[0].finish_reason` y `GeminiEngine` lee `candidates[0].finishReason`. Una respuesta truncada (`max_tokens`, `model_context_window_exceeded`, `length`, `MAX_TOKENS` y los demás valores que lista el README) que contiene llamadas a herramientas lanza `ProviderError`, y ninguna herramienta se ejecuta. Una respuesta truncada sin texto lanza `ProviderError` en lugar de convertirse en una respuesta vacía. El texto truncado sin llamadas a herramientas se conserva y se registra con nivel `WARNING`. Las respuestas rechazadas, filtradas, bloqueadas o mal formadas lanzan `ProviderError`: `refusal` y `schema_enforcement_failed` de Anthropic, `content_filter` de OpenAI, y `SAFETY`, `RECITATION`, `BLOCKLIST`, `PROHIBITED_CONTENT`, `SPII`, `MALFORMED_FUNCTION_CALL` y los demás motivos de bloqueo y de salida mal formada que documenta Google para Gemini. Los demás valores se registran y la respuesta se usa como antes. El turno se revierte, `TelegramChannel` y `WhatsAppChannel` envían `fallback_message`, y los errores y logs nunca incluyen contenido de la conversación.
+- **Las llamadas después de un handoff en la misma respuesta se omiten** ([#313](https://github.com/GustavoBaranda/chatflow-agent/issues/313)). Las llamadas anteriores al handoff se ejecutan como antes. Después del primer handoff exitoso, las llamadas restantes de esa respuesta no se ejecutan, ni con el agente anterior ni con el nuevo; cada una recibe un `ToolResult` de error que indica que se omitió por la transferencia, y el agente nuevo decide en su propio turno. Con dos handoffs en una misma respuesta, solo vale el primero. `tool_calls_executed` ya no incluye las llamadas omitidas.
+- **`OpenAIEngine` falla antes de enviar cuando un endpoint oficial no tiene API key** ([#314](https://github.com/GustavoBaranda/chatflow-agent/issues/314)). Sin `api_key` y sin la variable del proveedor (`OPENAI_API_KEY`, `XAI_API_KEY`, `DEEPSEEK_API_KEY` o `GROQ_API_KEY`), el motor lanza `ProviderError` con el nombre de la variable en lugar de enviar una solicitud sin autenticar. `api_key=""`, Ollama, los endpoints locales y los endpoints propios no cambian.
+- **`TelegramChannel` no envía el fallback cuando la entrega queda en duda** ([#311](https://github.com/GustavoBaranda/chatflow-agent/issues/311)). Cuando no se puede enviar la respuesta de un turno exitoso, `TimedOut` y cualquier otro `NetworkError` no envían `fallback_message` ni se reintentan, porque la respuesta pudo haber llegado al chat. `Forbidden` (por ejemplo, el usuario bloqueó al bot) solo se registra. `BadRequest` y los demás errores envían `fallback_message` si todavía no se entregó ningún fragmento. Los turnos que fallan o vencen su tiempo lo siguen enviando.
+- **`WhatsAppChannel` lanza `ConfigurationError` cuando falta `app_secret`** ([#318](https://github.com/GustavoBaranda/chatflow-agent/issues/318)). `ConfigurationError` hereda de `ValueError`, así que el código que captura `ValueError` sigue funcionando.
+
+### Corregido
+
+- **Una escritura de deduplicación fallida ya no descarta los mensajes anteriores de una entrega de WhatsApp** ([#309](https://github.com/GustavoBaranda/chatflow-agent/issues/309)). Cuando fallaba el registro de un `wamid` posterior, el webhook lanzaba la excepción, FastAPI descartaba los turnos en segundo plano ya encolados para los mensajes anteriores y el reintento de Meta los omitía como duplicados. Ahora el webhook responde HTTP 500 con `detail` y `messages_queued`: los mensajes anteriores se ejecutan una vez y el reintento procesa solo los que faltan. Un error de la tienda distinto de `MessageDedupNotSupportedError`, como una base SQLite bloqueada más allá de `busy_timeout`, responde con `detail` `Message deduplication failed`.
+- **Un resultado de herramienta que no se puede codificar se convierte en un error de herramienta** ([#315](https://github.com/GustavoBaranda/chatflow-agent/issues/315)). Un resultado con una referencia circular o una clave de diccionario que no es cadena hacía que todo el turno lanzara `JsonCodecError` después de ejecutada la herramienta. Ahora se convierte en un `ToolResult` de error con el `trace_id` del turno, y el turno continúa. El valor original no se registra ni se envía al modelo.
+- **Una tienda o un motor personalizado que evalúa como falso se usa tal como se pasó** ([#316](https://github.com/GustavoBaranda/chatflow-agent/issues/316)). `Runner` y `WhatsAppChannel` comprueban `None` en lugar de la veracidad, así que una tienda con `__len__` que devuelve 0 no se reemplaza y sigue deduplicando los mensajes del webhook.
+- **`SystemExit` y `KeyboardInterrupt` lanzadas por una herramienta asíncrona revierten el turno** ([#317](https://github.com/GustavoBaranda/chatflow-agent/issues/317)). El `SessionStore` en memoria ya no conserva una llamada a herramienta del modelo sin resultado. Las excepciones se siguen propagando sin cambios.
+
+### Seguridad
+
+- **Los números de teléfono se enmascaran en los errores en segundo plano de WhatsApp y en las advertencias de SQLite** ([#312](https://github.com/GustavoBaranda/chatflow-agent/issues/312)). El error de un turno en segundo plano se registra con su clase y su traceback, causas encadenadas incluidas, con el número del remitente enmascarado y sin `exc_info`. Las dos advertencias de `SQLiteSessionStore` que registraban el ID de sesión completo usan el enmascarado del runner. Los errores que llegan al código del usuario, como `SessionDeletedError`, conservan el ID de sesión completo.
+
+### Documentación
+
+- **Los ejemplos de Telegram terminan cuando falta `TELEGRAM_BOT_TOKEN`** ([#319](https://github.com/GustavoBaranda/chatflow-agent/issues/319)), antes de abrir la tienda de sesiones.
+- **El README y `docs/` describen el comportamiento nuevo**: la sección "Respuestas truncadas y rechazadas", los errores al entregar la respuesta en Telegram, las llamadas después de un handoff, los errores de admisión de WhatsApp y la API key faltante de OpenAI en la guía de solución de problemas, en inglés y en español.
+
+### Pruebas
+
+- **Una prueba inestable de locks entre loops compara los objetos lock** ([#332](https://github.com/GustavoBaranda/chatflow-agent/pull/332)). Comparaba valores de `id()` de dos locks de loops de eventos sucesivos, que CPython puede reutilizar cuando el primer lock se libera.
+
+### Colaboradores
+
+Agradecemos a las 3 personas de la comunidad cuyos pull requests fusionados se incluyen desde `0.5.1`. Cada pull request fue revisado y fusionado por el mantenedor del repositorio [@GustavoBaranda](https://github.com/GustavoBaranda).
+
+- [@pranaykhodade1922-dot](https://github.com/pranaykhodade1922-dot) — [#324](https://github.com/GustavoBaranda/chatflow-agent/pull/324): Hizo que `WhatsAppChannel` lance `ConfigurationError` cuando no tiene `app_secret` y actualizó la documentación.
+- [@saifofficial0778-svg](https://github.com/saifofficial0778-svg) — [#325](https://github.com/GustavoBaranda/chatflow-agent/pull/325): Hizo que los ejemplos de Telegram terminen con un mensaje claro cuando falta `TELEGRAM_BOT_TOKEN`.
+- [@volkan-creator](https://github.com/volkan-creator) — [#330](https://github.com/GustavoBaranda/chatflow-agent/pull/330): Usó comprobaciones explícitas de `None` para la tienda de sesiones y el motor en `Runner` y `WhatsAppChannel`.
+
+### Problemas conocidos
+
+- `Agent(engine=OpenAIEngine(...))` o `Runner(engine=...)` con un `OpenAIEngine` o `AnthropicEngine` y un agente sin `model` siguen enviando el modelo de Gemini por defecto ([#301](https://github.com/GustavoBaranda/chatflow-agent/issues/301)). Pasa `model` de forma explícita.
+- Dos instancias de `Runner` con grafos de agentes distintos sobre un mismo `SQLiteSessionStore` pueden cambiar el agente activo de la otra ([#320](https://github.com/GustavoBaranda/chatflow-agent/issues/320)). Usa una tienda por `Runner` hasta que se publique la corrección.
+
 ## [0.5.1] - 2026-12-24
 
 Correcciones para la Beta `0.5`. Un cambio puede afectar código existente: un `Agent` con un `provider` que no sea Gemini o con un `base_url` ahora tiene que indicar `model` (consulta la primera entrada).
@@ -732,7 +822,8 @@ Si ya instalaste o integraste la versión v0.2.0:
 2. **Actualizá el parseo de respuesta del Webhook:** Si tenías clientes o scripts esperando el campo sincrónico `reply` en el JSON de respuesta de POST `/webhook`, actualizalos para esperar `{"status": "success", "messages_queued": N}`.
 3. **Reducí el valor de `max_turns`:** Si tu configuración anterior inflaba `max_turns` para contar mensajes sueltos (por ejemplo, `max_turns=40` para retener unos ~10 turnos reales), reducilo al número real de turnos deseados (por ejemplo, bajalo a `max_turns=10`). Mantener el número anterior retendrá aproximadamente 4 veces más contexto que antes.
 
-[Unreleased]: https://github.com/GustavoBaranda/chatflow-agent/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/GustavoBaranda/chatflow-agent/compare/v0.5.2...HEAD
+[0.5.2]: https://github.com/GustavoBaranda/chatflow-agent/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/GustavoBaranda/chatflow-agent/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/GustavoBaranda/chatflow-agent/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/GustavoBaranda/chatflow-agent/compare/v0.4.0...v0.4.1
