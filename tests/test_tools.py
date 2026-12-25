@@ -442,6 +442,29 @@ async def test_sync_tool_execute_async_succeeds() -> None:
     assert result == {"query": "async_thread_test", "count": 3, "verbose": False}
 
 
+@pytest.mark.parametrize("validate_args", [True, False])
+def test_sync_tool_execute_binds_positional_only_arguments(validate_args: bool) -> None:
+    def describe(city: str, /, suffix: str = "!") -> str:
+        return city + suffix
+
+    wrapped = Tool(describe, validate_args=validate_args)
+
+    assert wrapped.execute(city="Paris") == "Paris!"
+    assert wrapped.execute(city="Paris", suffix=".") == "Paris."
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("validate_args", [True, False])
+async def test_async_tool_execute_binds_positional_only_arguments(validate_args: bool) -> None:
+    async def describe(city: str, /, suffix: str = "!") -> str:
+        return city + suffix
+
+    wrapped = Tool(describe, validate_args=validate_args)
+
+    assert await wrapped.execute_async(city="Paris") == "Paris!"
+    assert await wrapped.execute_async(city="Paris", suffix=".") == "Paris."
+
+
 def test_variadic_parameters_are_not_exposed() -> None:
     def search(query: str, *args: object, limit: int = 10, **kwargs: object) -> str:
         return query
@@ -528,10 +551,10 @@ async def test_plain_function_self_param_execute_async_and_runner() -> None:
     from chatflow_agent.core.runner import Runner
     from chatflow_agent.types import Message, ToolCall
 
-    def identify(self: str) -> str:
+    def identify(self: str, /) -> str:
         return self.upper()
 
-    async def identify_async(self: str) -> str:
+    async def identify_async(self: str, /) -> str:
         return self.lower()
 
     sync_tool = Tool(identify)

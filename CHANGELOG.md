@@ -16,6 +16,10 @@ Versioning / Versionado: [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Fixed
+
+- Tool execution now binds model-provided arguments to positional-only parameters.
+
 ## [0.5.2] - 2026-12-25
 
 Fixes for the `0.5` Beta. No public name, parameter, or default was removed or renamed. Several failure paths now behave differently: they are listed under "Changed".

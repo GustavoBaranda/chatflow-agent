@@ -96,11 +96,7 @@ def _is_expressible_type(py_type: Any) -> bool:
         py_type = get_args(py_type)[0]
         origin = get_origin(py_type)
     if origin in (Union, types.UnionType):
-        return all(
-            _is_expressible_type(arg)
-            for arg in get_args(py_type)
-            if arg is not type(None)
-        )
+        return all(_is_expressible_type(arg) for arg in get_args(py_type) if arg is not type(None))
     container = origin or py_type
     return container in TYPE_MAP
 
@@ -155,9 +151,7 @@ def _union_to_schema(py_type: Any) -> dict[str, Any]:
             schema["nullable"] = True
         return schema
 
-    schema = {
-        "anyOf": [_python_type_to_schema(member) for member in members]
-    }
+    schema = {"anyOf": [_python_type_to_schema(member) for member in members]}
     if nullable:
         schema["nullable"] = True
     return schema
@@ -241,7 +235,9 @@ def _to_json_schema(schema: dict[str, Any]) -> dict[str, Any]:
             result["type"] = _JSON_TYPE_CASE.get(value.upper(), value.lower())
         elif key == "type" and isinstance(value, list):
             result["type"] = [
-                _JSON_TYPE_CASE.get(str(item).upper(), str(item).lower()) if isinstance(item, str) else item
+                _JSON_TYPE_CASE.get(str(item).upper(), str(item).lower())
+                if isinstance(item, str)
+                else item
                 for item in value
             ]
         elif key == "items":
@@ -449,7 +445,7 @@ def _format_validation_error(
         safe_param = root_key
         msg = e.get("msg", "invalid value")
         if msg.startswith("Value error, "):
-            msg = msg[len("Value error, "):]
+            msg = msg[len("Value error, ") :]
         elif msg == "Field required":
             msg = "value is required"
         if " [type=" in msg:
@@ -458,12 +454,14 @@ def _format_validation_error(
         messages.append(f"parameter '{safe_param}': {msg}")
 
     if len(raw_errors) > MAX_VALIDATION_ERRORS:
-        messages.append(f"... ({len(raw_errors) - MAX_VALIDATION_ERRORS} additional errors omitted)")
+        messages.append(
+            f"... ({len(raw_errors) - MAX_VALIDATION_ERRORS} additional errors omitted)"
+        )
 
     details = "; ".join(messages)
     full_message = f"Invalid arguments for tool '{tool_name}': {details}"
     if len(full_message) > MAX_ERROR_MESSAGE_LENGTH:
-        full_message = full_message[:MAX_ERROR_MESSAGE_LENGTH - 3] + "..."
+        full_message = full_message[: MAX_ERROR_MESSAGE_LENGTH - 3] + "..."
     return full_message
 
 
@@ -608,9 +606,7 @@ class Tool:
     ) -> None:
         self.func = func
         self.name = name or self._extract_name(func)
-        self.description = (
-            description or self._extract_description(func) or f"Execute {self.name}"
-        )
+        self.description = description or self._extract_description(func) or f"Execute {self.name}"
         self.signature = _resolve_signature(func, self.name)
         self.is_async = self._detect_async(func)
         self.parameters_schema = self._build_parameters_schema()
@@ -746,7 +742,9 @@ class Tool:
             try:
                 param_def = _python_type_to_schema(param.annotation)
             except ToolSchemaError as err:
-                raise ToolSchemaError(f"tool '{self.name}': parameter '{param_name}': {err}") from err
+                raise ToolSchemaError(
+                    f"tool '{self.name}': parameter '{param_name}': {err}"
+                ) from err
 
             if param.default is inspect.Parameter.empty:
                 required.append(param_name)
@@ -868,6 +866,29 @@ class Tool:
 
         return result
 
+    def _bind_keyword_arguments(self, kwargs: dict[str, Any]) -> tuple[list[Any], dict[str, Any]]:
+        positional_only = [
+            parameter
+            for parameter in self.signature.parameters.values()
+            if parameter.kind is inspect.Parameter.POSITIONAL_ONLY
+        ]
+        supplied_indexes = [
+            index for index, parameter in enumerate(positional_only) if parameter.name in kwargs
+        ]
+        if not supplied_indexes:
+            return [], kwargs
+
+        positional: list[Any] = []
+        call_kwargs = dict(kwargs)
+        for parameter in positional_only[: max(supplied_indexes) + 1]:
+            if parameter.name in call_kwargs:
+                positional.append(call_kwargs.pop(parameter.name))
+            elif parameter.default is not inspect.Parameter.empty:
+                positional.append(parameter.default)
+            else:
+                return [], kwargs
+        return positional, call_kwargs
+
     async def execute_async(self, /, **kwargs: Any) -> Any:
         """Execute the tool asynchronously with error handling.
 
@@ -884,11 +905,13 @@ class Tool:
             raise ToolExecutionError(tool_name=self.name, original_error=err) from err
 
         try:
+            positional, call_kwargs = self._bind_keyword_arguments(validated_kwargs)
             if self.is_async:
-                return await self.func(**validated_kwargs)
+                return await self.func(*positional, **call_kwargs)
             # Run sync function in an executor thread to avoid blocking event loop. Inside
             # a Runner turn its real lifetime is tracked even if this await is cancelled.
-            return await _run_sync_tool(self.func, validated_kwargs)
+            call = functools.partial(self.func, *positional) if positional else self.func
+            return await _run_sync_tool(call, call_kwargs)
         except Exception as err:
             raise ToolExecutionError(tool_name=self.name, original_error=err) from err
 
@@ -911,6 +934,7 @@ class Tool:
             raise ToolExecutionError(tool_name=self.name, original_error=err) from err
 
         try:
+            positional, call_kwargs = self._bind_keyword_arguments(validated_kwargs)
             if self.is_async:
                 try:
                     loop = asyncio.get_running_loop()
@@ -923,8 +947,8 @@ class Tool:
                         "from within an already-running event loop. "
                         f"Use 'await tool.execute_async(**kwargs)' instead."
                     )
-                return asyncio.run(self.func(**validated_kwargs))
-            return self.func(**validated_kwargs)
+                return asyncio.run(self.func(*positional, **call_kwargs))
+            return self.func(*positional, **call_kwargs)
         except Exception as err:
             raise ToolExecutionError(tool_name=self.name, original_error=err) from err
 
