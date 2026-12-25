@@ -79,7 +79,7 @@ Invalid provider settings fail when the `Agent` is created. The `Runner` also va
 
 ## WhatsApp webhook
 
-### `ValueError` when creating `WhatsAppChannel`
+### `ConfigurationError` when creating `WhatsAppChannel`
 
 ```text
 WhatsAppChannel requires 'app_secret' when verify_signature=True (the default). ...
