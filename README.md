@@ -1098,8 +1098,9 @@ Ready-to-run reference scripts are available in the [`examples/`](examples/) dir
 ## Technical Documentation
 
 * **[Architecture Guide](docs/ARCHITECTURE.md):** Deep dive into the internal execution loop, message schemas, engine adapters, and session persistence. [Scope and limits](docs/ARCHITECTURE.md#scope-and-limits) states the current guarantees.
-* **[Migration Guide (0.3.4 → 0.4.0)](docs/MIGRATION_0.4.md):** Upgrade instructions, breaking changes, and new features in `0.4.0`.
-* **[Troubleshooting](docs/TROUBLESHOOTING.md):** Common errors and how to fix them (API keys, upgrades from `0.3.x`, optional extras, WhatsApp signatures, timeouts, SQLite locks).
+* **[Migration Guide (0.4.x → 0.5.x)](docs/MIGRATION_0.5.md):** Breaking changes in `0.5.0` and how to update your code. Later `0.5.x` changes are in the changelog.
+* **[Older migration guide (0.3.4 → 0.4.0)](docs/MIGRATION_0.4.md):** Only if you are upgrading from `0.3.x`.
+* **[Troubleshooting](docs/TROUBLESHOOTING.md):** Common errors and how to fix them (API keys, upgrades from earlier versions, optional extras, WhatsApp signatures, timeouts, SQLite locks).
 * **[Changelog](CHANGELOG.md):** Release history, new features, security advisories, and breaking changes.
 * **[Security Policy](SECURITY.md):** Supported versions and vulnerability reporting instructions.
 * **[Code of Conduct](CODE_OF_CONDUCT.md):** Community standards and expectations.
