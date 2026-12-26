@@ -974,7 +974,7 @@ def test_tasks_using_the_pooled_client_when_run_returns_are_cancelled_before_it_
 
     async def start_background() -> str:
         """Start background turns."""
-        background.append(runner.spawn_turn("spawned", "BG spawned"))
+        background.append(asyncio.create_task(runner.run_async("other-task", "BG other")))
         background.append(asyncio.create_task(runner.run_async("tool-task", "BG task")))
         await asyncio.wait_for(all_blocked.wait(), 2)
         [pooled] = clients.pooled
