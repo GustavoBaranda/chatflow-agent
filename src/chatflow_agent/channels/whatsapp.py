@@ -17,6 +17,9 @@ from typing import Any
 
 from chatflow_agent.channels.base import BaseChannel, split_message
 from chatflow_agent.core._redaction import (
+    body_excerpt as _body_excerpt,
+)
+from chatflow_agent.core._redaction import (
     describe_error as _describe_error,
 )
 from chatflow_agent.core._redaction import (
@@ -24,9 +27,6 @@ from chatflow_agent.core._redaction import (
 )
 from chatflow_agent.core._redaction import (
     redact_secrets as _redact_secrets,
-)
-from chatflow_agent.core._redaction import (
-    sanitize_error_body as _sanitize_error_body,
 )
 from chatflow_agent.core.memory import _run_blocking
 from chatflow_agent.core.runner import (
@@ -96,13 +96,20 @@ def _mask_phone(phone: str) -> str:
     return f"{phone[:4]}***{phone[-3:]}"
 
 
-def _masked_traceback(err: BaseException, phone: str) -> str:
+def _wamid_ref(wamid: str) -> str:
+    """Use a stable reference in logs only. A raw message ID can encode a phone number."""
+    return hashlib.sha256(wamid.encode("utf-8", errors="surrogatepass")).hexdigest()[:12]
+
+
+def _masked_traceback(err: BaseException, phone: str, wamid: str) -> str:
     """Format ``err`` with its traceback and chained causes, the phone number masked (#312).
 
     Errors such as ``SessionDeletedError`` carry the session ID, which is the sender's
     phone number, so the text is masked before it is logged instead of passing exc_info.
     """
     text = "".join(traceback.format_exception(type(err), err, err.__traceback__)).rstrip()
+    if wamid:
+        text = text.replace(wamid, _wamid_ref(wamid))
     return text.replace(phone, _mask_phone(phone)) if phone else text
 
 
@@ -469,7 +476,7 @@ class WhatsAppChannel(BaseChannel):
                         )
                         return _admission_failed("Message deduplication failed", queued_count)
                     if not is_new:
-                        logger.info(f"Skipping duplicate wamid: {wamid}")
+                        logger.info(f"Skipping duplicate wamid: {_wamid_ref(wamid)}")
                         continue
 
                 queued_count += 1
@@ -579,6 +586,7 @@ class WhatsAppChannel(BaseChannel):
     ) -> None:
         """Process one WhatsApp message asynchronously with full anti-500 error shield."""
         masked_phone = _mask_phone(sender_phone)
+        reference = _wamid_ref(wamid)
         try:
             if user_text is None:
                 if self.access_token and self.phone_number_id:
@@ -619,7 +627,7 @@ class WhatsAppChannel(BaseChannel):
                 reply_text = response.content
             except _SessionWaitTimeout:
                 logger.error(
-                    f"Session busy: wamid={wamid} from {masked_phone} waited "
+                    f"Session busy: wamid={reference} from {masked_phone} waited "
                     f"{self.queue_timeout_seconds}s (queue_timeout_seconds) behind earlier turns "
                     "of the same session; its turn was not run."
                 )
@@ -627,12 +635,12 @@ class WhatsAppChannel(BaseChannel):
             except _TurnTimeout:
                 logger.error(
                     f"Turn timed out after {turn_limit}s (llm_timeout_seconds) "
-                    f"for wamid={wamid} from {masked_phone}; the turn was rolled back."
+                    f"for wamid={reference} from {masked_phone}; the turn was rolled back."
                 )
                 reply_text = self.fallback_message
             except _DispatchBackstopTimeout:
                 logger.error(
-                    f"Dispatch backstop expired after {backstop}s for wamid={wamid} from "
+                    f"Dispatch backstop expired after {backstop}s for wamid={reference} from "
                     f"{masked_phone}: dispatch_async() did not finish within "
                     "queue_timeout_seconds + llm_timeout_seconds + "
                     f"{_DISPATCH_BACKSTOP_GRACE_SECONDS}s, so the Runner's limits were not "
@@ -643,18 +651,18 @@ class WhatsAppChannel(BaseChannel):
                 logger.error(
                     "TimeoutError raised while dispatching wamid=%s from %s "
                     "(not a channel limit):\n%s",
-                    wamid,
+                    reference,
                     masked_phone,
-                    _masked_traceback(err, sender_phone),
+                    _masked_traceback(err, sender_phone, wamid),
                 )
                 reply_text = self.fallback_message
             except Exception as err:
                 logger.error(
                     "Error dispatching wamid=%s from %s (%s):\n%s",
-                    wamid,
+                    reference,
                     masked_phone,
                     type(err).__name__,
-                    _masked_traceback(err, sender_phone),
+                    _masked_traceback(err, sender_phone, wamid),
                 )
                 reply_text = self.fallback_message
             finally:
@@ -666,10 +674,10 @@ class WhatsAppChannel(BaseChannel):
         except Exception as unhandled:
             logger.error(
                 "Unhandled error in BG task wamid=%s from %s (%s):\n%s",
-                wamid,
+                reference,
                 masked_phone,
                 type(unhandled).__name__,
-                _masked_traceback(unhandled, sender_phone),
+                _masked_traceback(unhandled, sender_phone, wamid),
             )
             if self.access_token and self.phone_number_id:
                 try:
@@ -681,7 +689,7 @@ class WhatsAppChannel(BaseChannel):
                         "Failed to deliver fallback to %s (%s):\n%s",
                         masked_phone,
                         type(fb_err).__name__,
-                        _masked_traceback(fb_err, sender_phone),
+                        _masked_traceback(fb_err, sender_phone, wamid),
                     )
 
     async def _send_outbound_whatsapp(self, to_phone: str, text: str) -> None:
@@ -703,9 +711,10 @@ class WhatsAppChannel(BaseChannel):
         """Secrets to redact from outbound HTTP error bodies and logs."""
         return [self.access_token, self.app_secret, self.verify_token]
 
-    def _redact_outbound(self, text: str) -> str:
-        """Remove configured WhatsApp credentials and embedded URL userinfo from log text."""
-        return _redact_secrets(text, self._outbound_secrets())
+    def _redact_outbound(self, text: str, phone: str) -> str:
+        """Redact credentials and the recipient before truncating any log excerpt."""
+        text = _redact_secrets(text, self._outbound_secrets())
+        return text.replace(phone, _mask_phone(phone)) if phone else text
 
     async def _send_single_outbound_whatsapp(self, to_phone: str, text: str) -> bool:
         """Send a single text message chunk via Meta WhatsApp Cloud API with retries and 24h detection.
@@ -808,23 +817,20 @@ class WhatsAppChannel(BaseChannel):
                                         await hook_result
                                 except Exception as hook_err:
                                     logger.error(
-                                        f"Error executing on_24h_window_expired hook for {masked}: {hook_err}"
+                                        f"Error executing on_24h_window_expired hook for {masked}: "
+                                        f"{self._redact_outbound(str(hook_err), to_phone)}"
                                     )
                             return False
                     except Exception as parse_err:
-                        safe_parse_err = self._redact_outbound(_describe_error(parse_err))
-                        safe_raw = _sanitize_error_body(
-                            res.text, self._outbound_secrets(), limit=150
-                        )
+                        safe_parse_err = self._redact_outbound(_describe_error(parse_err), to_phone)
+                        safe_raw = _body_excerpt(self._redact_outbound(res.text, to_phone), limit=150)
                         logger.warning(
                             f"Unable to parse Meta error payload for {masked}: "
                             f"{safe_parse_err} (raw: {safe_raw})"
                         )
 
                     # Non-retriable 4xx/5xx: log error with masked phone, redacted & bounded body
-                    safe_body = _sanitize_error_body(
-                        res.text, self._outbound_secrets(), limit=1000
-                    )
+                    safe_body = _body_excerpt(self._redact_outbound(res.text, to_phone))
                     logger.error(
                         f"Failed to send outbound WhatsApp message to {masked}: "
                         f"{res.status_code} - {safe_body}"
@@ -833,7 +839,7 @@ class WhatsAppChannel(BaseChannel):
 
             # ONLY retry on connect errors (connection failed before request could be accepted by Meta)
             except (self._httpx.ConnectError, self._httpx.ConnectTimeout) as net_err:
-                safe_net_err = self._redact_outbound(_describe_error(net_err))
+                safe_net_err = self._redact_outbound(_describe_error(net_err), to_phone)
                 if retries < self.max_outbound_retries:
                     base_delay = self.outbound_base_delay * (2**retries)
                     jitter = random.uniform(0.0, 0.25 * base_delay)
@@ -854,7 +860,7 @@ class WhatsAppChannel(BaseChannel):
 
             # Read/Write timeouts must NOT retry because Meta may have already received and delivered the message
             except (self._httpx.ReadTimeout, self._httpx.WriteTimeout) as timeout_err:
-                safe_timeout_err = self._redact_outbound(_describe_error(timeout_err))
+                safe_timeout_err = self._redact_outbound(_describe_error(timeout_err), to_phone)
                 logger.error(
                     f"Read/write timeout sending outbound message to {masked} "
                     f"({type(timeout_err).__name__}): {safe_timeout_err}. "
@@ -863,7 +869,7 @@ class WhatsAppChannel(BaseChannel):
                 return False
 
             except Exception as err:
-                safe_err = self._redact_outbound(_describe_error(err))
+                safe_err = self._redact_outbound(_describe_error(err), to_phone)
                 logger.error(
                     f"Error calling WhatsApp Cloud API for {masked} "
                     f"({type(err).__name__}): {safe_err}"
