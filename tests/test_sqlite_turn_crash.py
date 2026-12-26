@@ -6,6 +6,7 @@ import asyncio
 import json
 import shutil
 import sqlite3
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 
@@ -15,7 +16,8 @@ from chatflow_agent.core.agent import Agent
 from chatflow_agent.core.engines.base import BaseEngine, EngineTurnResult
 from chatflow_agent.core.memory import SessionStore, SQLiteSessionContext, SQLiteSessionStore
 from chatflow_agent.core.runner import Runner
-from chatflow_agent.exceptions import SessionDeletedError
+from chatflow_agent.exceptions import JsonCodecError, SessionDeletedError
+from chatflow_agent.testing import ScriptedEngine, call_tool, reply
 from chatflow_agent.types import Handoff, Message, Role, ToolCall
 
 
@@ -433,6 +435,61 @@ async def test_delete_during_the_turn_leaves_no_orphan_rows(tmp_path: Path) -> N
     assert _session_row(db) is None
     assert _rows(db) == []
     assert _orphan_messages(db) == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("db_kind", ["disk", "memory"])
+@pytest.mark.parametrize("failure", ["set", "nan", "locked"])
+async def test_failed_runner_commit_preserves_existing_and_foreign_rows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, db_kind: str, failure: str
+) -> None:
+    db = tmp_path / "commit.db" if db_kind == "disk" else ":memory:"
+    with SQLiteSessionStore(db) as store, (
+        SQLiteSessionStore(db) if db_kind == "disk" else nullcontext(store)
+    ) as other:
+        captured: list[SQLiteSessionContext] = []
+        _watch(store, captured)
+
+        def stamps() -> list[sqlite3.Row]:
+            with store._connection() as conn:
+                return conn.execute(
+                    "SELECT id, created_at, content FROM chatflow_messages ORDER BY id"
+                ).fetchall()
+
+        before: list[sqlite3.Row] = []
+
+        def transfer() -> Handoff:
+            """Write from another context while the runner buffers the handoff."""
+            writer = other.get("s")
+            assert writer is not None
+            writer.add_message(Message(role=Role.SYSTEM, content="foreign"))
+            before.extend(stamps())
+            value = {"set": {"vip"}, "nan": float("nan"), "locked": True}[failure]
+            return Handoff(target_agent_name="Billing", context_updates={"tags": value})
+
+        billing = Agent(name="Billing", instructions="Bills.")
+        agent = Agent(name="Bot", instructions="Route.", tools=[transfer], handoffs=[billing])
+        ScriptedEngine([reply("ok"), call_tool("transfer"), reply("done")]).attach(agent, billing)
+        runner = Runner(agent, session_store=store)
+        await runner.run_async("s", "first", metadata={"keep": True})
+
+        if failure == "locked":
+
+            def locked(self: SQLiteSessionContext) -> None:
+                raise sqlite3.OperationalError("database is locked")
+
+            monkeypatch.setattr(SQLiteSessionContext, "_commit_deferred_turn", locked)
+
+        with pytest.raises(sqlite3.OperationalError if failure == "locked" else JsonCodecError):
+            await runner.run_async("s", "second")
+
+        assert [row["content"] for row in before] == ["first", "ok", "foreign"]
+        assert stamps() == before
+        turn = captured[-1]
+        assert not turn._journal_active
+        assert [message.content for message in turn.history] == ["first", "ok"]
+        assert turn.active_agent is agent
+        assert turn.metadata == {"keep": True}
 
 
 def test_commit_turn_failure_restores_memory_and_clears_the_journal(tmp_path: Path) -> None:
