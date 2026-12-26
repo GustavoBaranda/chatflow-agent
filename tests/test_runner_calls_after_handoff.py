@@ -94,6 +94,57 @@ async def _run(store: BaseSessionStore, *steps: Any) -> tuple[Any, list[str], Sc
 
 
 @pytest.mark.asyncio
+async def test_unknown_tool_returns_an_error_and_the_agent_recovers(store: BaseSessionStore) -> None:
+    response, ran, _ = await _run(store, call_tool("missing"), reply("recovered"))
+
+    assert ran == []
+    assert response.content == "recovered"
+    (result,) = _tool_results(store)
+    assert [result.tool_call_id] == _call_ids(store)
+    assert result.name == "missing"
+    assert result.is_error is True
+    assert result.content == "Error: Tool 'missing' not found on agent 'A'."
+
+
+@pytest.mark.asyncio
+async def test_unknown_tool_keeps_its_place_between_valid_calls(store: BaseSessionStore) -> None:
+    response, ran, _ = await _run(
+        store,
+        call_tools(call_tool("only_on_a"), call_tool("missing"), call_tool("shared")),
+        reply("done"),
+    )
+
+    assert ran == ["A.only_on_a", "A.shared"]
+    assert response.content == "done"
+    results = _tool_results(store)
+    assert [r.tool_call_id for r in results] == _call_ids(store)
+    assert [(r.name, r.is_error, r.content) for r in results] == [
+        ("only_on_a", False, "a"),
+        ("missing", True, "Error: Tool 'missing' not found on agent 'A'."),
+        ("shared", False, "a-shared"),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_unknown_tool_after_a_handoff_is_skipped_before_lookup(store: BaseSessionStore) -> None:
+    response, ran, _ = await _run(
+        store, call_tools(handoff_to("B"), call_tool("missing")), reply("B answers")
+    )
+
+    assert ran == []
+    assert response.active_agent_name == "B"
+    assert response.content == "B answers"
+    results = _tool_results(store)
+    assert [r.tool_call_id for r in results] == _call_ids(store)
+    handoff, skipped = results
+    assert handoff.is_error is False
+    assert skipped.name == "missing"
+    _assert_skipped(skipped, "B")
+    assert "not found" not in str(skipped.content)
+    assert "missing" not in response.tool_calls_executed
+
+
+@pytest.mark.asyncio
 async def test_a_tool_of_the_previous_agent_after_a_handoff_does_not_run(
     store: BaseSessionStore,
 ) -> None:
