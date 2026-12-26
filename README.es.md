@@ -692,6 +692,7 @@ La validación también se aplica cuando el código de la aplicación llama dire
 | Parámetro / Excepción | Valor por defecto / Base | Descripción |
 | :--- | :--- | :--- |
 | `max_tool_iterations` (`Runner`) | `10` | Entero >= 1. Al agotarse, lanza `MaxIterationsError` y restaura el estado previo al turno. Consulta la [guía de migración a 0.5](docs/es/MIGRATION_0.5.md). |
+| `max_tool_output_bytes` (`Runner`) | `None` | Límite por resultado de herramienta, solo por palabra clave. Un entero de al menos 19 limita los bytes del JSON codificado. Si se supera, el historial y el modelo reciben `{"truncated": true}`. `None` desactiva el límite. |
 | `max_handoffs_per_turn` (`Runner`) | `5` | Entero >= 0. El valor 0 desactiva las transferencias. Cantidad máxima de transferencias entre agentes permitidas en un mismo turno; al superarse, registra un `ToolResult` de error (`is_error=True`) y omite las llamadas a herramientas restantes de ese lote. |
 | `turn_timeout` (`run_async`, `run`) | `None` | Límite de tiempo opcional por turno en segundos, solo por palabra clave en ambos. `run()` lo reenvía a `run_async()`. Comienza tras adquirir el lock de la sesión. |
 | `ChatFlowError` | `Exception` | Clase base de todas las excepciones públicas de `chatflow_agent`. |

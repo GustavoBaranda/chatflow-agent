@@ -691,6 +691,7 @@ Validation also applies when application code calls a decorated `Tool` directly,
 | Parameter / Exception | Default / Base | Description |
 | :--- | :--- | :--- |
 | `max_tool_iterations` (`Runner`) | `10` | Integer >= 1. Exhaustion raises `MaxIterationsError` and rolls back the turn. See the [0.5 migration guide](docs/MIGRATION_0.5.md). |
+| `max_tool_output_bytes` (`Runner`) | `None` | Keyword-only limit per tool result. An integer of at least 19 caps the encoded JSON bytes. Over the limit, history and the model receive `{"truncated": true}`. `None` leaves results unlimited. |
 | `max_handoffs_per_turn` (`Runner`) | `5` | Integer >= 0. A value of 0 disables handoffs. Maximum agent-to-agent transfers allowed within a single turn; when exceeded, records an error `ToolResult` (`is_error=True`) and skips remaining tool calls in that batch. |
 | `turn_timeout` (`run_async`, `run`) | `None` | Optional per-turn execution limit in seconds, keyword-only on both. `run()` forwards it to `run_async()`. It starts after acquiring the session lock. |
 | `ChatFlowError` | `Exception` | Base class for all custom exceptions in `chatflow_agent`. |

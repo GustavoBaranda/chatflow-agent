@@ -173,7 +173,8 @@ sequenceDiagram
                         end
                     end
                 else Resultado de herramienta estándar
-                    Runner-->>Runner: tool_results.append(ToolResult(content=raw_output))
+                    Runner-->>Runner: content = to_jsonable(raw_output, max_bytes=max_tool_output_bytes)
+                    Runner-->>Runner: tool_results.append(ToolResult(content=content))
                 end
             end
             Runner->>Session: add_message(Message(role=TOOL, tool_results=tool_results))
@@ -215,6 +216,7 @@ sequenceDiagram
     - **Timeout de Cola (`_SessionWaitTimeout`):** Limita cuánto tiempo espera un invocador para adquirir el lock de sesión y, después de adquirirlo, por trabajo síncrono residual de un turno anterior cancelado o vencido (configurado mediante `_dispatch_limits` desde los canales).
     - **Timeout de Turno (`_TurnTimeout`):** Limita la ejecución de `_execute_turn()` una vez adquirido `session.lock` (configurado mediante `run_async(..., turn_timeout=...)`, `TelegramChannel(turn_timeout=...)` o `llm_timeout_seconds` de WhatsApp). Ambos lanzan `TimeoutError` al expirar.
 - **Barrera de Cancelación para Herramientas Síncronas:** Las herramientas síncronas se ejecutan en hilos trabajadores y no pueden detenerse a la fuerza al cancelar la tarea que las espera. `Runner` rastrea su vida real por `(session_store, session_id)` e impide que comience el siguiente turno de esa sesión hasta que termine el trabajo síncrono residual. Esta barrera es independiente del `asyncio.Lock` de la sesión y no serializa sesiones distintas.
+- **Tamaño de los resultados de herramientas.** `Runner(agent, max_tool_output_bytes=4096)` mide cada valor devuelto al convertirlo a JSON, incluidas las comillas, los espacios y los escapes de caracteres no ASCII de `json.dumps`. Si supera el límite, solo se guarda y se envía al modelo `{"truncated": true}`. La herramienta ya se ejecutó con éxito. El mínimo de 19 bytes permite incluir este marcador. Los valores inválidos provocan `ConfigurationError`. El límite no se aplica a transferencias, errores del framework ni mensajes anteriores.
 - **Verificación de Handoffs y Guardas de Bucle (`_resolve_handoff_target`):**
   - Cuando una herramienta devuelve un [`Handoff`](../../src/chatflow_agent/types.py), `Runner` verifica que su destino esté declarado actualmente en `current_agent.handoffs` y coincida con la instancia autorizada. Los destinos no autorizados o desconocidos lanzan [`AgentHandoffError`](../../src/chatflow_agent/exceptions.py).
   - Si un turno excede `max_handoffs_per_turn` (por defecto `5`), `Runner` registra un [`ToolResult`](../../src/chatflow_agent/types.py) de error, **omite las llamadas a herramientas restantes de ese lote** preservando la paridad llamada/resultado y permite que el agente actual genere una respuesta final.
