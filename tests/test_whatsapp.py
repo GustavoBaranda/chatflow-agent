@@ -1,5 +1,7 @@
 """Tests for WhatsAppChannel webhook endpoints and Meta Cloud API integration."""
 
+import hashlib
+
 import pytest
 from starlette.testclient import TestClient
 
@@ -394,6 +396,10 @@ def test_meta_fallback_wamid_deduplicates_retries_without_id(
     assert second.status_code == 200
     assert first.json()["messages_queued"] == 1
     assert second.json()["messages_queued"] == 0
-    assert "Skipping duplicate wamid: gen_" in caplog.text
+    [(wamid, _, _)] = configured_channel._extract_messages(first_payload)
+    reference = hashlib.sha256(wamid.encode()).hexdigest()[:12]
+    assert f"Skipping duplicate wamid: {reference}" in caplog.text
+    assert wamid not in caplog.text
+    assert configured_channel.runner.session_store.record_processed_message(wamid) is False
     assert "Sensitive secret message body" not in caplog.text
     assert "5491112345678" not in caplog.text
