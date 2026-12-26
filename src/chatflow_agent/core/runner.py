@@ -4,13 +4,14 @@ import asyncio
 import contextvars
 import copy
 import functools
+import inspect
 import logging
 import math
 import sys
 import threading
 import time
 import uuid
-from collections.abc import AsyncIterator, Coroutine
+from collections.abc import AsyncIterator, Callable, Coroutine
 from contextlib import asynccontextmanager
 from types import TracebackType
 from typing import Any, NamedTuple, TypeVar, cast
@@ -212,6 +213,14 @@ class _TurnToken:
 _turn_lineage: contextvars.ContextVar[tuple[_TurnToken, ...]] = contextvars.ContextVar(
     "chatflow_turn_lineage", default=()
 )
+
+
+def _accepts_agent_resolver(method: Callable[..., Any]) -> bool:
+    """Return True when a store method declares an ``agent_resolver`` parameter."""
+    try:
+        return "agent_resolver" in inspect.signature(method).parameters
+    except (TypeError, ValueError):
+        return False
 
 
 def _refuse_nested_turn(store: object, session_id: str) -> None:
@@ -416,6 +425,8 @@ class Runner:
         self._register_agent_tree(self.starting_agent)
         self._validate_agent_configurations()
 
+        # Store-level fallback for direct store calls that pass no agent_resolver (last one
+        # wins, as before). Runner's own loads always pass _lookup_agent per call.
         if hasattr(self.session_store, "set_agent_resolver"):
             self.session_store.set_agent_resolver(lambda name: self._agents_registry.get(name))
 
@@ -616,9 +627,29 @@ class Runner:
             if self._agents_registry.get(agent.name) is agent:
                 self._manual_agent_names.add(agent.name)
 
+    def _lookup_agent(self, name: str) -> Agent | None:
+        """Resolve a stored agent name within this runner's own agent graph."""
+        return self._agents_registry.get(name)
+
+    def _load_kwargs(
+        self, store: BaseSessionStore, method: str
+    ) -> dict[str, Callable[[str], Agent | None]]:
+        """Per-call agent resolver for SQLite stores, which may be shared by several runners.
+
+        Subclasses that override ``method`` without an ``agent_resolver`` parameter get no
+        kwarg and keep their own signature; they use the store-level resolver instead.
+        """
+        if isinstance(store, SQLiteSessionStore) and _accepts_agent_resolver(
+            getattr(type(store), method)
+        ):
+            return {"agent_resolver": self._lookup_agent}
+        return {}
+
     def get_session(self, session_id: str) -> SessionContext | None:
         """Fetch session context by session_id."""
-        return self.session_store.get(session_id)
+        return self.session_store.get(
+            session_id, **self._load_kwargs(self.session_store, "get")
+        )
 
     async def reset_session_async(self, session_id: str) -> bool:
         """Clear a session's conversation history while coordinated with its turn lock.
@@ -739,6 +770,7 @@ class Runner:
                     session_id=session_id,
                     default_agent=self.starting_agent,
                     metadata=metadata,
+                    **self._load_kwargs(store, "get_or_create"),
                 )
                 lock = session.lock
 
@@ -774,6 +806,7 @@ class Runner:
                             session_id=session_id,
                             default_agent=self.starting_agent,
                             metadata=metadata,
+                            **self._load_kwargs(store, "get_or_create"),
                         ),
                     )
                     start_journal = getattr(session, "_start_turn_from_loaded_state", None)
