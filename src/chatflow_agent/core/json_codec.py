@@ -15,8 +15,8 @@ them, so rows stored by earlier releases keep loading and round-tripping.
 Tool wire encoding may additionally coerce remaining leaf values with ``str(...)``
 so providers still receive a JSON string for odd tool return shapes.
 
-Callers that need a hard failure can catch :class:`JsonCodecError` from
-``chatflow_agent`` / ``chatflow_agent.exceptions``.
+The JSON operations below can run user code such as serializers and ``__str__``.
+They wrap ordinary exceptions in :class:`JsonCodecError` and preserve the cause.
 """
 
 from __future__ import annotations
@@ -77,7 +77,7 @@ def to_jsonable(value: Any, *, coerce: bool = True) -> Any:
     default = json_default_coercing if coerce else json_default
     try:
         return json.loads(json.dumps(value, default=default))
-    except (TypeError, ValueError, OverflowError) as err:
+    except Exception as err:
         raise JsonCodecError("value") from err
 
 
@@ -90,7 +90,7 @@ def dumps_json(value: Any, *, what: str = "value", coerce: bool = False) -> str:
     default = json_default_coercing if coerce else json_default
     try:
         return json.dumps(value, default=default)
-    except (TypeError, ValueError, OverflowError) as err:
+    except Exception as err:
         raise JsonCodecError(what) from err
 
 
@@ -103,7 +103,7 @@ def check_finite_json(value: Any, *, what: str = "value") -> None:
     """
     try:
         json.dumps(value, default=json_default, allow_nan=False)
-    except (TypeError, ValueError, OverflowError) as err:
+    except Exception as err:
         raise JsonCodecError(what) from err
 
 
