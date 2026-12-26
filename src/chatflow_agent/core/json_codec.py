@@ -68,15 +68,24 @@ def json_default_coercing(value: Any) -> Any:
     return str(value)
 
 
-def to_jsonable(value: Any, *, coerce: bool = True) -> Any:
+_TRUNCATED_TOOL_OUTPUT = json.dumps({"truncated": True})
+MIN_TOOL_OUTPUT_BYTES = len(_TRUNCATED_TOOL_OUTPUT)
+
+
+def to_jsonable(value: Any, *, coerce: bool = True, max_bytes: int | None = None) -> Any:
     """Return a JSON-friendly copy of ``value``.
 
     When ``coerce`` is true (default), unknown leaves become ``str(...)`` for tool
-    results. Failures such as circular references raise :class:`JsonCodecError`.
+    results. With a byte limit, replace oversized results with a complete JSON
+    marker. Failures such as circular references raise :class:`JsonCodecError`.
     """
     default = json_default_coercing if coerce else json_default
     try:
-        return json.loads(json.dumps(value, default=default))
+        # json.dumps escapes non-ASCII by default, so each character is one byte.
+        encoded = json.dumps(value, default=default)
+        if max_bytes is not None and len(encoded) > max_bytes:
+            encoded = _TRUNCATED_TOOL_OUTPUT
+        return json.loads(encoded)
     except Exception as err:
         raise JsonCodecError("value") from err
 

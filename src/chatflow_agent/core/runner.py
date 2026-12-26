@@ -24,7 +24,7 @@ from chatflow_agent.core._sync_work import (
 from chatflow_agent.core.agent import Agent
 from chatflow_agent.core.engines import BaseEngine, GeminiEngine, TurnUsage, resolve_engine
 from chatflow_agent.core.engines._http_pool import _ClientPool, _lent_pool
-from chatflow_agent.core.json_codec import to_jsonable
+from chatflow_agent.core.json_codec import MIN_TOOL_OUTPUT_BYTES, to_jsonable
 from chatflow_agent.core.memory import (
     BaseSessionStore,
     SessionContext,
@@ -531,6 +531,8 @@ class Runner:
         api_key: str | None = None,
         max_handoffs_per_turn: int = 5,
         max_tool_iterations: int = 10,
+        *,
+        max_tool_output_bytes: int | None = None,
     ) -> None:
         if engine is not None and not isinstance(engine, BaseEngine):
             raise ConfigurationError(
@@ -548,6 +550,14 @@ class Runner:
             or max_handoffs_per_turn < 0
         ):
             raise ConfigurationError("max_handoffs_per_turn must be an integer >= 0 (excluding bool).")
+        if max_tool_output_bytes is not None and (
+            not isinstance(max_tool_output_bytes, int)
+            or isinstance(max_tool_output_bytes, bool)
+            or max_tool_output_bytes < MIN_TOOL_OUTPUT_BYTES
+        ):
+            raise ConfigurationError(
+                f"max_tool_output_bytes must be None or an integer >= {MIN_TOOL_OUTPUT_BYTES}."
+            )
         self.starting_agent = starting_agent
         self.session_store: BaseSessionStore | SessionStore = (
             session_store if session_store is not None else SessionStore()
@@ -558,6 +568,7 @@ class Runner:
         self._engine_provided = engine is not None
         self.max_handoffs_per_turn = max_handoffs_per_turn
         self.max_tool_iterations = max_tool_iterations
+        self.max_tool_output_bytes = max_tool_output_bytes
 
         # Turns started with spawn_turn(): asyncio keeps only weak references to tasks, so
         # they are held here until they finish.
@@ -1377,7 +1388,9 @@ class Runner:
                             break
                         else:
                             try:
-                                content = to_jsonable(raw_output)
+                                content = to_jsonable(
+                                    raw_output, max_bytes=self.max_tool_output_bytes
+                                )
                             except JsonCodecError as err:
                                 # A circular reference or a non-string key (#315). The tool
                                 # already ran, so report it like any other tool failure;

@@ -173,7 +173,8 @@ sequenceDiagram
                         end
                     end
                 else Standard tool result
-                    Runner-->>Runner: tool_results.append(ToolResult(content=raw_output))
+                    Runner-->>Runner: content = to_jsonable(raw_output, max_bytes=max_tool_output_bytes)
+                    Runner-->>Runner: tool_results.append(ToolResult(content=content))
                 end
             end
             Runner->>Session: add_message(Message(role=TOOL, tool_results=tool_results))
@@ -216,6 +217,7 @@ sequenceDiagram
     - **Queue Timeout (`_SessionWaitTimeout`):** Caps how long a caller waits to acquire the session lock and, after acquiring it, for residual synchronous tool work from a prior cancelled/timed-out turn (configured via channel `_dispatch_limits`).
     - **Turn Timeout (`_TurnTimeout`):** Caps the execution of `_execute_turn()` once `session.lock` is held (configured via `run_async(..., turn_timeout=...)`, `TelegramChannel(turn_timeout=...)`, or WhatsApp `llm_timeout_seconds`). Both raise `TimeoutError` on expiration.
 - **Synchronous Tool Cancellation Barrier:** Synchronous tools run in worker threads and cannot be forcibly stopped by cancelling their awaiting task. `Runner` tracks their real lifetime per `(session_store, session_id)` and prevents the next turn for that session from starting until residual synchronous work finishes. This barrier is independent of the session's `asyncio.Lock` and does not serialize different sessions.
+- **Tool output size.** `Runner(agent, max_tool_output_bytes=4096)` measures each return value during JSON conversion, including the quotes, spaces and non-ASCII escapes produced by `json.dumps`. If it exceeds the limit, only `{"truncated": true}` enters history and reaches the model. The tool has already succeeded. The 19-byte minimum fits this marker. Invalid settings raise `ConfigurationError`. Handoffs, framework errors and existing history are unaffected.
 - **Handoff Verification & Loop Guards (`_resolve_handoff_target`):**
   - When a tool returns a [`Handoff`](../src/chatflow_agent/types.py), `Runner` verifies that its target is currently declared in `current_agent.handoffs` and matches the authorized instance. Unauthorized or unknown targets raise [`AgentHandoffError`](../src/chatflow_agent/exceptions.py).
   - If a turn exceeds `max_handoffs_per_turn` (default `5`), `Runner` records an error [`ToolResult`](../src/chatflow_agent/types.py), **skips any remaining tool calls in that batch** while preserving call/result parity, and lets the current agent produce a final response.
