@@ -322,6 +322,71 @@ async def _cancel_other_tasks(turn_interrupted: bool, teardown: _LoopTeardown | 
                 task.remove_done_callback(report)
 
 
+class _FollowUps:
+    """Turns ``spawn_turn()`` started on the event loop of one ``Runner.run()`` call (#343).
+
+    ``run()`` closes that loop, so nothing can finish them afterwards: it waits for them when
+    the turn succeeds, and logs a warning for those that end cancelled or never finish.
+    """
+
+    def __init__(self) -> None:
+        # Still running, or cancelled once run() (or its loop's teardown) began cancelling.
+        self._tasks: set[asyncio.Task[Any]] = set()
+        # Cancelled before that: by the application, or by a teardown run() did not see start.
+        self._cancelled_early: set[asyncio.Task[Any]] = set()
+        self.closing = False
+
+    def add(self, task: "asyncio.Task[Any]") -> None:
+        self._tasks.add(task)
+        task.add_done_callback(self._on_done)
+
+    def _on_done(self, task: "asyncio.Task[Any]") -> None:
+        if task.cancelled() and self.closing:
+            return
+        self._tasks.discard(task)
+        if task.cancelled():
+            self._cancelled_early.add(task)
+
+    async def wait(self, timeout: float | None) -> None:
+        """Wait for every follow-up, including those queued meanwhile, for ``timeout`` in all."""
+        loop = asyncio.get_running_loop()
+        deadline = None if timeout is None else loop.time() + timeout
+        while pending := {task for task in self._tasks if not task.done()}:
+            remaining = None if deadline is None else deadline - loop.time()
+            if remaining is not None and remaining <= 0:
+                return
+            await asyncio.wait(pending, timeout=remaining)
+
+    def report(self, error: BaseException | None, teardown: _LoopTeardown | None) -> None:
+        """Warn about the follow-ups ``run()`` left unfinished. Called once its loop is closed."""
+        unfinished = {task for task in self._tasks if not task.done() or task.cancelled()}
+        if error is None:
+            reason = "they were still running when the wait for them reached turn_timeout"
+        elif isinstance(error, Exception):
+            reason = "the turn run() was called for failed"
+        else:
+            reason = "run() was interrupted"
+            # The loop's teardown may cancel follow-ups before the turn's own task gets to run.
+            # Python 3.10 can't tell those from the ones the application cancelled.
+            unfinished |= (
+                self._cancelled_early
+                if teardown is None or teardown.tasks is None
+                else self._cancelled_early & teardown.tasks
+            )
+        if unfinished:
+            logger.warning(
+                "Runner.run() did not complete %d turn(s) queued with spawn_turn(): %s. "
+                "Send those messages again if they are still needed.",
+                len(unfinished),
+                reason,
+            )
+
+
+# The follow-ups of each running ``Runner.run()`` call, by its loop. Module-level because a
+# tool can call spawn_turn() on a runner other than the one whose run() owns the loop.
+_run_follow_ups: dict[asyncio.AbstractEventLoop, _FollowUps] = {}
+
+
 @asynccontextmanager
 async def _hold_session_lock(
     store: object,
@@ -1378,6 +1443,9 @@ class Runner:
 
         The runner keeps a reference to the task until it finishes. Must be called while an
         event loop is running.
+
+        ``run()`` waits for these turns before it returns, because it closes its event loop.
+        See ``run()`` for the cases in which it cancels them and logs a warning instead.
         """
         context = contextvars.copy_context()
         context.run(_turn_lineage.set, ())
@@ -1386,6 +1454,9 @@ class Runner:
         task: asyncio.Task[AgentResponse] = context.run(asyncio.ensure_future, coro)
         self._spawned_turns.add(task)
         task.add_done_callback(self._spawned_turns.discard)
+        follow_ups = _run_follow_ups.get(task.get_loop())
+        if follow_ups is not None:
+            follow_ups.add(task)
         return task
 
     def run(
@@ -1410,44 +1481,71 @@ class Runner:
         return well after the limit. On Python 3.12+ asyncio stops waiting after 300 seconds
         and emits a ``RuntimeWarning``; the session then stays fenced until the tool returns.
 
+        Turns queued with ``spawn_turn()`` during the call are completed before it returns,
+        including those queued by another follow-up. The response is still the first turn's.
+        With ``turn_timeout``, the wait for all of them together is bounded by that same
+        number of seconds, so ``run()`` can take about twice as long. Follow-ups are cancelled
+        and rolled back, and a ``WARNING`` is logged, if that wait expires, if the first turn
+        fails, or if ``run()`` is interrupted (for example, by Ctrl-C). Without
+        ``turn_timeout``, follow-ups that never stop queueing others keep ``run()`` waiting.
+
         Raises RuntimeError if called from a running event loop; use
         ``await runner.run_async(...)`` instead in that case.
         """
         try:
             asyncio.get_running_loop()
         except RuntimeError:
-            if sys.version_info >= (3, 11) and _TEARDOWN_OBSERVABLE:
-                # What asyncio.run does, but run() learns when the teardown starts.
-                teardown = _LoopTeardown()
-                with asyncio.Runner() as loop_runner:
-                    try:
-                        return loop_runner.run(
-                            self._run_in_own_loop(
-                                session_id,
-                                user_message,
-                                metadata=metadata,
-                                turn_timeout=turn_timeout,
-                                teardown=teardown,
-                            )
-                        )
-                    except BaseException:
-                        # Closing loop_runner (the `with` exit) cancels exactly these tasks
-                        # next, before the loop runs again.
-                        teardown.tasks = asyncio.all_tasks(loop_runner.get_loop())
-                        raise
-            return asyncio.run(
-                self._run_in_own_loop(
+            follow_ups = _FollowUps()
+            teardown = _LoopTeardown() if _TEARDOWN_OBSERVABLE else None
+            try:
+                response = self._run_on_new_loop(
                     session_id,
                     user_message,
                     metadata=metadata,
                     turn_timeout=turn_timeout,
-                    teardown=None,
+                    teardown=teardown,
+                    follow_ups=follow_ups,
                 )
-            )
+            except BaseException as err:
+                follow_ups.report(err, teardown)
+                raise
+            follow_ups.report(None, teardown)
+            return response
         raise RuntimeError(
             "Runner.run() cannot be called from a running event loop. "
             "Use `await runner.run_async(...)` instead."
         )
+
+    def _run_on_new_loop(
+        self,
+        session_id: str,
+        user_message: str,
+        metadata: dict[str, Any] | None,
+        *,
+        turn_timeout: float | None,
+        teardown: _LoopTeardown | None,
+        follow_ups: _FollowUps,
+    ) -> AgentResponse:
+        """Run ``_run_in_own_loop()`` on a new event loop and close that loop."""
+        main = self._run_in_own_loop(
+            session_id,
+            user_message,
+            metadata=metadata,
+            turn_timeout=turn_timeout,
+            teardown=teardown,
+            follow_ups=follow_ups,
+        )
+        if sys.version_info >= (3, 11) and teardown is not None:
+            # What asyncio.run does, but run() learns when the teardown starts.
+            with asyncio.Runner() as loop_runner:
+                try:
+                    return loop_runner.run(main)
+                except BaseException:
+                    # Closing loop_runner (the `with` exit) cancels exactly these tasks
+                    # next, before the loop runs again.
+                    teardown.tasks = asyncio.all_tasks(loop_runner.get_loop())
+                    raise
+        return asyncio.run(main)
 
     async def _run_in_own_loop(
         self,
@@ -1457,8 +1555,35 @@ class Runner:
         *,
         turn_timeout: float | None = None,
         teardown: _LoopTeardown | None,
+        follow_ups: _FollowUps,
     ) -> AgentResponse:
-        """The coroutine ``run()`` runs on its own loop: one turn inside its own scope."""
+        """The coroutine ``run()`` runs on its own loop: one turn inside its own scope, then
+        the turns it queued with ``spawn_turn()``."""
+        loop = asyncio.get_running_loop()
+        _run_follow_ups[loop] = follow_ups
+        try:
+            return await self._run_in_own_scope(
+                session_id,
+                user_message,
+                metadata=metadata,
+                turn_timeout=turn_timeout,
+                teardown=teardown,
+                follow_ups=follow_ups,
+            )
+        finally:
+            del _run_follow_ups[loop]
+
+    async def _run_in_own_scope(
+        self,
+        session_id: str,
+        user_message: str,
+        metadata: dict[str, Any] | None,
+        *,
+        turn_timeout: float | None,
+        teardown: _LoopTeardown | None,
+        follow_ups: _FollowUps,
+    ) -> AgentResponse:
+        """One turn and its follow-ups inside their own ``async with runner:`` scope."""
         await self.__aenter__()
         try:
             turn_interrupted = False
@@ -1469,10 +1594,13 @@ class Runner:
                     metadata=metadata,
                     turn_timeout=turn_timeout,
                 )
+                # Nothing can finish them once this loop is closed.
+                await follow_ups.wait(turn_timeout)
             except BaseException as err:
                 turn_interrupted = not isinstance(err, Exception)
                 raise
             finally:
+                follow_ups.closing = True
                 # The step asyncio.run performs next, done before the scope closes so that
                 # nothing still uses the pooled client when it is closed.
                 await _cancel_other_tasks(turn_interrupted, teardown)
