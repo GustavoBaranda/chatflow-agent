@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Iterator
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -35,7 +36,30 @@ def _bad_key() -> Any:
     return {("tuple", "key"): MARKER}
 
 
-CASES: dict[str, Callable[[], Any]] = {"circular": _circular, "non-string-key": _bad_key}
+class _BrokenString:
+    def __str__(self) -> str:
+        raise RuntimeError("private detail from __str__")
+
+
+def _too_deep() -> Any:
+    # Exercise recursion in asdict during encoding, independent of the C JSON
+    # encoder's platform-specific nesting limit.
+    @dataclass
+    class Result:
+        rows: list[Any]
+
+    value: Any = MARKER
+    for _ in range(5000):
+        value = [value]
+    return Result(value)
+
+
+CASES: dict[str, Callable[[], Any]] = {
+    "circular": _circular,
+    "non-string-key": _bad_key,
+    "broken-str": lambda: {"marker": MARKER, "value": _BrokenString()},
+    "too-deep": _too_deep,
+}
 
 
 @pytest.fixture(params=["memory-store", "sqlite-memory", "sqlite-file"])
@@ -84,16 +108,17 @@ async def test_an_unencodable_result_is_reported_and_the_turn_continues(
     assert result.is_error is True
     assert isinstance(result.content, str)
     assert "could not be encoded" in result.content
-    assert "[trace_id: " in result.content
     assert MARKER not in result.content, "the raw value is not sent to the model"
+    assert "private detail" not in result.content
     tool_messages = [m for m in engine.calls[1].history if m.role == Role.TOOL]
     assert tool_messages and tool_messages[-1].tool_results == [result]
 
     errors = [r for r in caplog.records if getattr(r, "event", None) == "turn.tool_error"]
     assert len(errors) == 1
     assert errors[0].error_type == "JsonCodecError"  # type: ignore[attr-defined]
-    for record in caplog.records:
-        assert MARKER not in record.getMessage(), "the raw value is not logged"
+    assert f"[trace_id: {errors[0].turn_id}]" in result.content
+    assert MARKER not in caplog.text, "the raw value is not logged"
+    assert "private detail" not in caplog.text
 
 
 @pytest.mark.asyncio
