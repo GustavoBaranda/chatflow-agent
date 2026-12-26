@@ -66,7 +66,7 @@ async def test_missing_none_empty_or_whitespace_id_generates_valid_unique_fallba
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
         engine = OpenAIEngine(api_key="sk-test", http_client=client)
-        agent = Agent(name="Bot", instructions="Test", tools=[lookup], engine=engine)
+        agent = Agent(name="Bot", instructions="Test", model="gpt-5.4-mini", tools=[lookup], engine=engine)
         r1 = await engine.generate_turn_async(agent, [Message(role=Role.USER, content="hi")])
         r2 = await engine.generate_turn_async(agent, [Message(role=Role.USER, content="hi")])
 
@@ -89,7 +89,7 @@ async def test_valid_provider_supplied_ids_are_preserved_byte_for_byte() -> None
         transport=httpx.MockTransport(lambda _req: httpx.Response(200, json=_openai_tool_resp(calls)))
     ) as client:
         engine = OpenAIEngine(api_key="sk-test", http_client=client)
-        agent = Agent(name="Bot", instructions="Test", tools=[lookup], engine=engine)
+        agent = Agent(name="Bot", instructions="Test", model="gpt-5.4-mini", tools=[lookup], engine=engine)
         res = await engine.generate_turn_async(agent, [Message(role=Role.USER, content="hi")])
 
     assert [c.id for c in res.tool_calls] == provider_ids
@@ -104,7 +104,7 @@ async def test_non_string_tool_call_id_still_raises_provider_error() -> None:
         )
     ) as client:
         engine = OpenAIEngine(api_key="sk-test", http_client=client)
-        agent = Agent(name="Bot", instructions="Test", tools=[lookup], engine=engine)
+        agent = Agent(name="Bot", instructions="Test", model="gpt-5.4-mini", tools=[lookup], engine=engine)
         with pytest.raises(ProviderError, match="id is not a string"):
             await engine.generate_turn_async(agent, [Message(role=Role.USER, content="hi")])
 
@@ -125,7 +125,7 @@ async def test_two_consecutive_turns_without_ids_produce_distinct_matching_pairs
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
         engine = OpenAIEngine(api_key="sk-test", http_client=client)
-        agent = Agent(name="Bot", instructions="Test", tools=[lookup], engine=engine)
+        agent = Agent(name="Bot", instructions="Test", model="gpt-5.4-mini", tools=[lookup], engine=engine)
         store = SessionStore()
         runner = Runner(agent, session_store=store, engine=engine)
 
@@ -169,7 +169,7 @@ async def test_multiple_missing_id_calls_within_same_turn_are_distinct() -> None
         transport=httpx.MockTransport(lambda _req: httpx.Response(200, json=replies.pop(0)))
     ) as client:
         engine = OpenAIEngine(api_key="sk-test", http_client=client)
-        agent = Agent(name="Bot", instructions="Test", tools=[lookup, get_time], engine=engine)
+        agent = Agent(name="Bot", instructions="Test", model="gpt-5.4-mini", tools=[lookup, get_time], engine=engine)
         store = SessionStore()
         runner = Runner(agent, session_store=store, engine=engine)
         res = await runner.run_async("s_multi", "Check all")
@@ -205,7 +205,7 @@ async def test_sqlite_persistence_and_reload_preserve_unique_ids_across_restarts
             transport=httpx.MockTransport(lambda _req: httpx.Response(200, json=replies_1.pop(0)))
         ) as client1:
             eng1 = OpenAIEngine(api_key="sk-test", http_client=client1)
-            agent1 = Agent(name="Bot", instructions="Test", tools=[lookup], engine=eng1)
+            agent1 = Agent(name="Bot", instructions="Test", model="gpt-5.4-mini", tools=[lookup], engine=eng1)
             await Runner(agent1, session_store=store1, engine=eng1).run_async("s_sql", "First")
         sess1 = store1.get("s_sql")
         assert sess1 is not None
@@ -218,7 +218,7 @@ async def test_sqlite_persistence_and_reload_preserve_unique_ids_across_restarts
             transport=httpx.MockTransport(lambda _req: httpx.Response(200, json=replies_2.pop(0)))
         ) as client2:
             eng2 = OpenAIEngine(api_key="sk-test", http_client=client2)
-            agent2 = Agent(name="Bot", instructions="Test", tools=[lookup], engine=eng2)
+            agent2 = Agent(name="Bot", instructions="Test", model="gpt-5.4-mini", tools=[lookup], engine=eng2)
             await Runner(agent2, session_store=store2, engine=eng2).run_async("s_sql", "Second")
         reloaded = store2.get("s_sql")
         assert reloaded is not None
@@ -270,8 +270,8 @@ async def test_handoff_from_openai_missing_ids_to_anthropic_and_gemini_preserves
         gm_eng = GeminiEngine(api_key="gm-test", http_client=gm_client)
 
         gemini_agent = Agent(name="Gemini", instructions="Finish.", engine=gm_eng)
-        claude_agent = Agent(name="Claude", instructions="Forward.", handoffs=[gemini_agent], engine=an_eng)
-        oa_agent = Agent(name="OpenAI", instructions="Start.", tools=[lookup], handoffs=[claude_agent], engine=oa_eng)
+        claude_agent = Agent(name="Claude", instructions="Forward.", model="claude-sonnet-4-6", handoffs=[gemini_agent], engine=an_eng)
+        oa_agent = Agent(name="OpenAI", instructions="Start.", model="gpt-5.4-mini", tools=[lookup], handoffs=[claude_agent], engine=oa_eng)
 
         store = SessionStore()
         runner = Runner(oa_agent, session_store=store, engine=oa_eng)
@@ -319,7 +319,7 @@ async def test_concurrent_executions_generate_unique_fallback_ids() -> None:
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
         engine = OpenAIEngine(api_key="sk-test", http_client=client)
-        agent = Agent(name="Bot", instructions="Test", tools=[lookup, get_time], engine=engine)
+        agent = Agent(name="Bot", instructions="Test", model="gpt-5.4-mini", tools=[lookup, get_time], engine=engine)
         results = await asyncio.gather(
             *(
                 engine.generate_turn_async(agent, [Message(role=Role.USER, content=f"msg-{i}")])
