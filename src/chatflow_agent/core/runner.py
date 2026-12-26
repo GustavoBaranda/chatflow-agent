@@ -29,6 +29,7 @@ from chatflow_agent.core.memory import (
     BaseSessionStore,
     SessionContext,
     SessionStore,
+    SQLiteSessionContext,
     SQLiteSessionStore,
     _offloads_blocking_io,
     _run_blocking,
@@ -916,8 +917,12 @@ class Runner:
                 memory_store._exit_session_loop(session_id, session)
 
     async def _commit_turn(self, session: SessionContext) -> None:
-        """Persist a buffered SQLite turn. Other stores have nothing to commit."""
-        commit = getattr(session, "commit_turn", None)
+        """Persist the turn. _execute_turn owns rollback even if the commit fails."""
+        commit = (
+            session._commit_for_runner
+            if isinstance(session, SQLiteSessionContext)
+            else getattr(session, "commit_turn", None)
+        )
         if callable(commit):
             await _run_blocking(self.session_store, commit)
 
