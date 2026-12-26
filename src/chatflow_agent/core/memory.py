@@ -521,6 +521,7 @@ class SQLiteSessionContext(SessionContext):
         # While it is active, message, agent, metadata, and clear_history writes stay in
         # memory and reach the file only in commit_turn().
         self._journal_active = False
+        self._runner_owns_rollback = False
         self._deferred_checkpoint_history: list[Message] = []
         self._deferred_checkpoint_agent: Agent = initial_agent
         self._deferred_checkpoint_metadata: dict[str, Any] = {}
@@ -1041,10 +1042,19 @@ class SQLiteSessionContext(SessionContext):
         try:
             self._commit_deferred_turn()
         except BaseException:
-            self._fail_deferred_turn()
+            if not self._runner_owns_rollback:
+                self._fail_deferred_turn()
             raise
         else:
             self._journal_active = False
+
+    def _commit_for_runner(self) -> None:
+        """Leave a failed commit's journal active for Runner's shielded rollback."""
+        self._runner_owns_rollback = True
+        try:
+            self.commit_turn()
+        finally:
+            self._runner_owns_rollback = False
 
     def _fail_deferred_turn(self) -> None:
         """Restore the checkpoint and clear the journal even if restoration fails."""

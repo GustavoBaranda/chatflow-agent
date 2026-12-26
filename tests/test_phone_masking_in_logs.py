@@ -9,18 +9,21 @@ SQLite store warnings must mask it the same way the runner does.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 from pathlib import Path
 from typing import Any
+from unittest.mock import AsyncMock, patch
 
+import httpx
 import pytest
 
-from chatflow_agent.channels.whatsapp import WhatsAppChannel
+from chatflow_agent.channels.whatsapp import WhatsAppChannel, _DispatchBackstopTimeout
 from chatflow_agent.core.agent import Agent
 from chatflow_agent.core.engines import BaseEngine
 from chatflow_agent.core.engines.base import EngineTurnResult
 from chatflow_agent.core.memory import SQLiteSessionStore
-from chatflow_agent.core.runner import Runner
+from chatflow_agent.core.runner import Runner, _SessionWaitTimeout, _TurnTimeout
 from chatflow_agent.exceptions import SessionDeletedError
 from chatflow_agent.types import Message, Role
 
@@ -86,6 +89,66 @@ def _channel(engine: BaseEngine, store: Any = None, **kwargs: Any) -> WhatsAppCh
 
 # WhatsApp background errors --------------------------------------------------------------
 
+WAMID = "wamid.GA01NTQ5MTE1NTU1NDQ0NA=="
+REFERENCE = hashlib.sha256(WAMID.encode()).hexdigest()[:12]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("error", "label"),
+    [
+        (_SessionWaitTimeout, "Session busy"),
+        (_TurnTimeout, "Turn timed out"),
+        (_DispatchBackstopTimeout, "Dispatch backstop expired"),
+        (asyncio.TimeoutError, "TimeoutError raised while dispatching"),
+        (RuntimeError, "Error dispatching"),
+    ],
+)
+async def test_whatsapp_logs_only_a_message_reference(
+    error: type[Exception], label: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    channel = _channel(_RaisingEngine(RuntimeError()))
+    dispatch = AsyncMock(side_effect=error(f"failed for {PHONE} on {WAMID}"))
+    with patch.object(channel, "dispatch_async", dispatch):
+        await channel._process_message_background(wamid=WAMID, sender_phone=PHONE, user_text="hi")
+
+    assert dispatch.await_args.kwargs["metadata"]["wamid"] == WAMID
+    text = _assert_phone_masked(caplog)
+    assert label in text
+    assert f"wamid={REFERENCE} from {MASKED}" in text
+    assert WAMID not in text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("body", "label"),
+    [
+        ('{"error":{"message":"to=' + PHONE + '"}}', "Failed to send outbound"),
+        ("to=" + PHONE, "Unable to parse"),
+        ('{"error":{"code":131047}}', "Error executing on_24h_window_expired"),
+    ],
+)
+async def test_whatsapp_outbound_errors_mask_the_recipient(
+    body: str, label: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    def failing_hook(phone: str) -> None:
+        raise RuntimeError(f"to={phone}")
+
+    channel = _channel(
+        _RaisingEngine(RuntimeError()),
+        access_token="test_token",
+        phone_number_id="123",
+        on_24h_window_expired=failing_hook,
+    )
+    with patch("httpx.AsyncClient") as client:
+        client.return_value.__aenter__.return_value.post = AsyncMock(
+            return_value=httpx.Response(400, text=body)
+        )
+        assert not await channel._send_single_outbound_whatsapp(PHONE, "hi")
+
+    text = _assert_phone_masked(caplog)
+    assert any(label in line and f"to={MASKED}" in line for line in text.splitlines())
+
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
@@ -133,16 +196,18 @@ async def test_whatsapp_unhandled_and_fallback_errors_mask_the_phone(
     )
 
     async def failing_send(to_phone: str, text: str) -> None:
-        raise RuntimeError(f"could not send to {to_phone}")
+        raise RuntimeError(f"could not send to {to_phone} for {WAMID}")
 
     monkeypatch.setattr(channel, "_send_outbound_whatsapp", failing_send)
 
     with caplog.at_level(logging.DEBUG):
         await channel._process_message_background(
-            wamid="wamid.mask", sender_phone=PHONE, user_text="hola"
+            wamid=WAMID, sender_phone=PHONE, user_text="hola"
         )
 
     text = _assert_phone_masked(caplog)
+    assert f"Unhandled error in BG task wamid={REFERENCE} from {MASKED}" in text
+    assert WAMID not in text
     assert text.count("could not send to " + MASKED) >= 2, "unhandled error and fallback error"
 
 

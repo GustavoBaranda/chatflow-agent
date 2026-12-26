@@ -1,5 +1,11 @@
 blank_issues_enabled: false
 contact_links:
+  - name: "Questions / Preguntas"
+    url: "https://github.com/GustavoBaranda/chatflow-agent/discussions/categories/q-a"
+    about: "Ask how to install, configure, or use chatflow-agent. / Pregunta cómo instalar, configurar o usar chatflow-agent."
+  - name: "Ideas and projects / Ideas y proyectos"
+    url: "https://github.com/GustavoBaranda/chatflow-agent/discussions"
+    about: "Talk through an idea or show what you built. / Conversa una idea o muestra lo que creaste."
   - name: "Documentation / Documentación"
     url: "https://github.com/GustavoBaranda/chatflow-agent#readme"
     about: "Read the comprehensive guides and API references. / Consulta las guías completas y referencias de API."

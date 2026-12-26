@@ -191,6 +191,13 @@ When you are ready to submit your changes:
 
 ### Community Guidelines
 
+#### Where to Ask and Share
+
+Use [GitHub Discussions](https://github.com/GustavoBaranda/chatflow-agent/discussions) for anything that is not a bug report or a specific feature request:
+- [Q&A](https://github.com/GustavoBaranda/chatflow-agent/discussions/categories/q-a): questions about installation, configuration, or usage.
+- [Ideas](https://github.com/GustavoBaranda/chatflow-agent/discussions/categories/ideas): ideas you want to talk through before opening an issue.
+- [Show and tell](https://github.com/GustavoBaranda/chatflow-agent/discussions/categories/show-and-tell): projects you built with `chatflow-agent`.
+
 #### How to Report Bugs
 
 If you find a bug:
@@ -400,6 +407,13 @@ Cuando tengas listos tus cambios:
 ---
 
 ### Guías Comunitarias
+
+#### Dónde Preguntar y Compartir
+
+Usa [GitHub Discussions](https://github.com/GustavoBaranda/chatflow-agent/discussions) para todo lo que no sea un reporte de error ni una propuesta de funcionalidad concreta:
+- [Q&A](https://github.com/GustavoBaranda/chatflow-agent/discussions/categories/q-a): preguntas de instalación, configuración o uso.
+- [Ideas](https://github.com/GustavoBaranda/chatflow-agent/discussions/categories/ideas): ideas que quieras conversar antes de abrir un issue.
+- [Show and tell](https://github.com/GustavoBaranda/chatflow-agent/discussions/categories/show-and-tell): proyectos que creaste con `chatflow-agent`.
 
 #### Cómo Reportar Errores
 

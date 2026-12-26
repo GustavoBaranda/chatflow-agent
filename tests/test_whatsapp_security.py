@@ -11,6 +11,7 @@ from chatflow_agent.channels.whatsapp import WhatsAppChannel
 from chatflow_agent.core.agent import Agent
 from chatflow_agent.core.engine import EngineTurnResult, GeminiEngine
 from chatflow_agent.core.runner import Runner
+from chatflow_agent.exceptions import ConfigurationError
 
 APP_SECRET = "test_app_secret_xyz"
 VERIFY_TOKEN = "test_verify_token"
@@ -61,10 +62,12 @@ SAMPLE_PAYLOAD = {
 }
 
 
-# ── SEC-01: Fail-closed: no app_secret raises ValueError ──────────────────────
+# ── SEC-01: Fail-closed: no app_secret raises ConfigurationError (ValueError) ──
 
 def test_fail_closed_raises_without_app_secret() -> None:
-    """WhatsAppChannel MUST raise ValueError when app_secret is omitted and verify_signature=True."""
+    """WhatsAppChannel MUST raise ConfigurationError (and ValueError) without app_secret."""
+    with pytest.raises(ConfigurationError, match="app_secret"):
+        WhatsAppChannel(verify_token=VERIFY_TOKEN)
     with pytest.raises(ValueError, match="app_secret"):
         WhatsAppChannel(verify_token=VERIFY_TOKEN)
 
@@ -404,3 +407,26 @@ def test_whatsapp_docs_and_openapi_enabled_explicitly() -> None:
     assert "paths" in resp_openapi.json()
 
 
+
+
+@pytest.mark.parametrize("cleared_secret", ["", None])
+def test_webhook_rejects_when_app_secret_cleared_after_construction(
+    cleared_secret, caplog
+) -> None:
+    ch = _make_channel()
+    ch.app_secret = cleared_secret
+    client = TestClient(ch.app)
+    raw = json.dumps(SAMPLE_PAYLOAD).encode("utf-8")
+
+    caplog.clear()
+    with caplog.at_level("WARNING"):
+        resp = client.post(
+            "/webhook",
+            content=raw,
+            headers={"Content-Type": "application/json"},
+        )
+
+    assert resp.status_code == 403
+    assert "app_secret" in caplog.text
+    assert APP_SECRET not in caplog.text
+    assert ch.runner.session_store.record_processed_message("wamid.test001") is True
