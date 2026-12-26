@@ -329,6 +329,44 @@ async def test_7_8_cancel_during_a_running_write_rolls_back_after_it(db: Path, r
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("commit_fails", [False, True])
+async def test_cancel_during_commit_waits_for_the_worker_then_restores(
+    db: Path, monkeypatch: pytest.MonkeyPatch, commit_fails: bool
+) -> None:
+    started, release = threading.Event(), threading.Event()
+    commit = SQLiteSessionContext.commit_turn
+
+    def blocked_commit(self: SQLiteSessionContext) -> None:
+        started.set()
+        assert release.wait(SAFETY)
+        if commit_fails:
+            writer = store.get("s")
+            assert writer is not None
+            writer.add_message(Message(role=Role.SYSTEM, content="foreign"))
+            self.update_metadata({"invalid": float("nan")})
+        commit(self)
+
+    with SQLiteSessionStore(db) as store:
+        runner, _ = runner_for(store)
+        await bounded(runner.run_async("s", "before"))
+        monkeypatch.setattr(SQLiteSessionContext, "commit_turn", blocked_commit)
+        task = asyncio.create_task(runner.run_async("s", "cancelled"))
+        try:
+            await wait_event(started)
+            task.cancel()
+            await asyncio.sleep(0)
+            assert not task.done()
+        finally:
+            release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await bounded(task)
+        expected = ["before", "re:before"]
+        if commit_fails:
+            expected.append("foreign")
+        assert rows(db, "s") == expected
+
+
+@pytest.mark.asyncio
 async def test_8_rollback_waiting_for_an_external_lock_completes_before_returning(db: Path) -> None:
     store = SQLiteSessionStore(db)
     engine = Engine()
