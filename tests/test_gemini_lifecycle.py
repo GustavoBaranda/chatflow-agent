@@ -1998,7 +1998,6 @@ print(json.dumps({"outcome": outcome, "events": events, "seconds": time.monotoni
 
 
 @pytest.mark.skipif(sys.version_info < (3, 11), reason="asyncio.Runner turns Ctrl-C into a cancellation on 3.11+")
-@pytest.mark.skipif(sys.platform == "win32", reason="relies on POSIX SIGINT delivery")
 def test_ctrl_c_during_teardown_closes_the_client_and_a_second_ctrl_c_exits(tmp_path: Any) -> None:
     """Real SIGINTs, in a subprocess so a stray KeyboardInterrupt can't end the test session.
 
@@ -2078,7 +2077,6 @@ def test_more_than_100_concurrent_requests_succeed_in_a_scope(loopback: Loopback
     assert loopback.wait_all_closed()
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="unclosed-socket warnings depend on the event loop implementation")
 def test_warning_check_detects_an_abandoned_client(loopback: LoopbackServer) -> None:
     """Negative control: the warning check above does catch a client left open."""
 
