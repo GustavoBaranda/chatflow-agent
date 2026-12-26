@@ -407,3 +407,26 @@ def test_whatsapp_docs_and_openapi_enabled_explicitly() -> None:
     assert "paths" in resp_openapi.json()
 
 
+
+
+@pytest.mark.parametrize("cleared_secret", ["", None])
+def test_webhook_rejects_when_app_secret_cleared_after_construction(
+    cleared_secret, caplog
+) -> None:
+    ch = _make_channel()
+    ch.app_secret = cleared_secret
+    client = TestClient(ch.app)
+    raw = json.dumps(SAMPLE_PAYLOAD).encode("utf-8")
+
+    caplog.clear()
+    with caplog.at_level("WARNING"):
+        resp = client.post(
+            "/webhook",
+            content=raw,
+            headers={"Content-Type": "application/json"},
+        )
+
+    assert resp.status_code == 403
+    assert "app_secret" in caplog.text
+    assert APP_SECRET not in caplog.text
+    assert ch.runner.session_store.record_processed_message("wamid.test001") is True

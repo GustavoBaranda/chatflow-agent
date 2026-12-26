@@ -379,7 +379,15 @@ class WhatsAppChannel(BaseChannel):
                 )
 
             # SEC-01: Validate X-Hub-Signature-256 when verify_signature is active
-            if self.verify_signature and self.app_secret:
+            if self.verify_signature:
+                if not self.app_secret:
+                    logger.warning(
+                        "Rejected webhook: verify_signature is enabled but app_secret is missing."
+                    )
+                    raise HTTPException(
+                        status_code=status.HTTP_403_FORBIDDEN,
+                        detail="Webhook signature verification failed",
+                    )
                 sig_header = request.headers.get("X-Hub-Signature-256", "")
                 if not sig_header.startswith("sha256="):
                     raise HTTPException(
