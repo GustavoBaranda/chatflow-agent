@@ -330,6 +330,18 @@ def test_dumps_json_rejects_unserializable_metadata():
         dumps_json({"invalid": object()}, what="Session metadata")
 
 
+@pytest.mark.parametrize("encode", [dumps_json, check_finite_json])
+def test_strict_metadata_wraps_conversion_errors(encode):
+    class BrokenDateTime(datetime):
+        def isoformat(self) -> str:
+            raise RuntimeError("private detail")
+
+    with pytest.raises(JsonCodecError) as exc_info:
+        encode({"when": BrokenDateTime(2026, 1, 1)}, what="Session metadata")
+    assert exc_info.value.what == "Session metadata"
+    assert isinstance(exc_info.value.__cause__, RuntimeError)
+
+
 def test_to_jsonable_wraps_circular_references():
     cycle: dict = {}
     cycle["self"] = cycle
