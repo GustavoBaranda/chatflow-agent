@@ -2,7 +2,7 @@
 
 🌐 **Language:** **English** | [Español](es/TROUBLESHOOTING.md)
 
-Common problems when installing and running `chatflow-agent`, with the exact messages the library produces and how to fix them. For design details see the [Architecture Guide](ARCHITECTURE.md); for upgrading from `0.3.x` see the [Migration Guide](MIGRATION_0.4.md).
+Common problems when installing and running `chatflow-agent`, with the exact messages the library produces and how to fix them. For design details see the [Architecture Guide](ARCHITECTURE.md); for upgrading from `0.4.x` see the [0.5 migration guide](MIGRATION_0.5.md), and from `0.3.x` start with the [0.4 migration guide](MIGRATION_0.4.md).
 
 - [Installation](#installation)
 - [API keys and provider configuration](#api-keys-and-provider-configuration)
