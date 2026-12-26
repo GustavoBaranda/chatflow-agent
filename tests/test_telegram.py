@@ -302,6 +302,79 @@ async def test_telegram_typing_action_failure_does_not_interrupt_processing(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
+    "media",
+    [
+        {"voice": {"file_id": "v", "file_unique_id": "v", "duration": 1}},
+        {
+            "photo": [{"file_id": "p", "file_unique_id": "p", "width": 1, "height": 1}],
+            "caption": "Do not dispatch this caption",
+        },
+        {
+            "sticker": {
+                "file_id": "s",
+                "file_unique_id": "s",
+                "width": 1,
+                "height": 1,
+                "type": "regular",
+                "is_animated": False,
+                "is_video": False,
+            }
+        },
+        {"document": {"file_id": "d", "file_unique_id": "d"}},
+    ],
+    ids=["voice", "photo", "sticker", "document"],
+)
+async def test_telegram_media_replies_without_a_turn(media: dict[str, Any]) -> None:
+    """Exercise the registered filters as well as the callback (#323)."""
+    from telegram import Update
+
+    channel = TelegramChannel(token="123456:test", unsupported_media_message="Please send text.")
+    channel.dispatch_async = AsyncMock()
+    context = MagicMock()
+    context.bot = AsyncMock()
+    update = Update.de_json(
+        {
+            "update_id": 1,
+            "message": {"message_id": 1, "date": 1, "chat": {"id": 1, "type": "private"}, **media},
+        },
+        channel.app.bot,
+    )
+    with patch("telegram.Message.reply_text", new_callable=AsyncMock) as reply:
+        for handler in channel.app.handlers[0]:
+            if handler.check_update(update):
+                await handler.callback(update, context)
+                break
+        reply.assert_awaited_once_with("Please send text.")
+    channel.dispatch_async.assert_not_called()
+    context.bot.send_chat_action.assert_not_called()
+
+
+@pytest.mark.parametrize("command", ["start", "reset"])
+def test_telegram_commands_keep_their_handlers(
+    telegram_channel: TelegramChannel, command: str
+) -> None:
+    from telegram import Update
+
+    text = f"/{command}"
+    update = Update.de_json(
+        {
+            "update_id": 1,
+            "message": {
+                "message_id": 1,
+                "date": 1,
+                "chat": {"id": 1, "type": "private"},
+                "text": text,
+                "entities": [{"type": "bot_command", "offset": 0, "length": len(text)}],
+            },
+        },
+        MagicMock(username="test_bot", defaults=None),
+    )
+    callbacks = [h.callback for h in telegram_channel.app.handlers[0] if h.check_update(update)]
+    assert callbacks == [getattr(telegram_channel, f"_handle_{command}")]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
     "build_update",
     [
         pytest.param(
@@ -495,6 +568,9 @@ def test_telegram_default_constructor_backward_compatibility() -> None:
     assert channel.token == token
     assert channel.start_message == "Custom start"
     assert channel.fallback_message == "Custom fallback"
+    assert (
+        channel.unsupported_media_message == "Por el momento solo puedo procesar mensajes de texto."
+    )
     assert channel.allowed_updates == ["message"]
     assert channel.concurrent_updates is False
     assert channel.app.update_processor.max_concurrent_updates == 1

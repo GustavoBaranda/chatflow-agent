@@ -102,11 +102,13 @@ class TelegramChannel(BaseChannel):
         concurrent_updates: bool | int | Any = False,
         max_retry_after_seconds: float = _DEFAULT_MAX_RETRY_AFTER_SECONDS,
         turn_timeout: float | None = None,
+        unsupported_media_message: str = "Por el momento solo puedo procesar mensajes de texto.",
     ) -> None:
         super().__init__()
         self.token = token
         self.start_message = start_message
         self.fallback_message = fallback_message
+        self.unsupported_media_message = unsupported_media_message
         self.allowed_updates = allowed_updates
         self.concurrent_updates = concurrent_updates
 
@@ -167,6 +169,12 @@ class TelegramChannel(BaseChannel):
         self.app.add_handler(CommandHandler("start", self._handle_start))
         self.app.add_handler(CommandHandler("reset", self._handle_reset))
         self.app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, self._handle_message))
+        self.app.add_handler(MessageHandler(filters.ATTACHMENT & ~filters.TEXT, self._handle_media))
+
+    async def _handle_media(self, update: Any, context: Any) -> None:
+        """Reply to attachments without dispatching a turn, even if they have a caption."""
+        if update.effective_chat and update.message:
+            await self._send_chunks(update, split_message(self.unsupported_media_message))
 
     async def _handle_start(self, update: Any, context: Any) -> None:
         """Respond to /start command."""
@@ -242,7 +250,7 @@ class TelegramChannel(BaseChannel):
                 return False
 
     async def _handle_reply_error(self, update: Any, err: Exception, *, sent_any: bool) -> None:
-        """React to a failed reply chunk after a successful turn (#311). Logs name the class only.
+        """React to a failed reply chunk (#311). Logs name the class only.
 
         ``BadRequest`` is checked before ``NetworkError``, its base class in
         python-telegram-bot; ``TimedOut`` is the other ``NetworkError`` subclass.
@@ -315,7 +323,10 @@ class TelegramChannel(BaseChannel):
             await self._send_fallback(update)
             return
 
-        # The turn succeeded: a failure now is about delivering its reply.
+        await self._send_chunks(update, chunks)
+
+    async def _send_chunks(self, update: Any, chunks: list[str]) -> None:
+        """Deliver a reply with bounded retries and at most one fallback."""
         sent_any = False
         for chunk in chunks:
             try:
