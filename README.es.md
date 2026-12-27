@@ -470,8 +470,8 @@ load_dotenv()
 
 > [!NOTE]
 > **Tools con modelos de razonamiento.**
-> * Para usar tools y transferencias con [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna) o [GPT-6 Sol](https://developers.openai.com/api/docs/models/gpt-6-sol), pasa `engine=OpenAIEngine(reasoning_effort="none")` al `Agent`. Chat Completions exige este ajuste para llamar a funciones con esos modelos. En [#302](https://github.com/GustavoBaranda/chatflow-agent/issues/302#issuecomment-8079077981) se indica que la misma solución funciona con GPT-5.6.
-> * Este ajuste no habilita las tools en GPT-6 Astra, GPT-6.1 Sol ni GPT-6.1 Terra. Estos modelos requieren la API de Responses para llamar a herramientas. GPT-6.2 Astra y GPT-6.2 Sol rechazan `"none"`.
+> * [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna) y [GPT-6 Sol](https://developers.openai.com/api/docs/models/gpt-6-sol) requieren `reasoning_effort="none"` para llamar a funciones en Chat Completions. Para usar tools y transferencias, pasa el modelo y el motor a `Agent`, por ejemplo `model="gpt-6-luna"` y `engine=OpenAIEngine(reasoning_effort="none")`. Según los informes de usuarios que se citan en [#302](https://github.com/GustavoBaranda/chatflow-agent/issues/302#issuecomment-8079077981), este ajuste también funciona con GPT-5.6.
+> * [GPT-6 Astra, GPT-6.1 Sol y GPT-6.1 Terra](https://developers.openai.com/api/docs/guides/latest-model?model=gpt-6-astra) requieren la API de Responses para llamar a herramientas. [GPT-6.2 Astra y GPT-6.2 Sol](https://developers.openai.com/api/docs/guides/reasoning) rechazan `"none"`.
 > * `AnthropicEngine` no conserva los bloques de thinking de Claude entre llamadas a tools ([#303](https://github.com/GustavoBaranda/chatflow-agent/issues/303)). Con los modelos que piensan por defecto, como Claude Sonnet 5.5 y 5.6, el razonamiento se pierde entre llamadas y la API puede responder HTTP 400. Según la documentación de Anthropic, `claude-sonnet-4-6` se ejecuta sin thinking salvo que una petición lo active.
 >
 > Recomendados hoy para usar tools, según la documentación de cada proveedor: `gemini-3.5-flash-lite`, `gpt-5.4-mini`, `claude-sonnet-4-6` y `grok-4.7`.
@@ -489,9 +489,9 @@ load_dotenv()
 
 ### Esfuerzo de razonamiento en Chat Completions
 
-`OpenAIEngine` omite `reasoning_effort` por defecto y cuando pasas el valor `None` de Python. Este argumento solo se puede pasar por nombre. Si le asignas una cadena, el motor la envía en cada solicitud, incluso cuando no hay tools.
+`reasoning_effort` es un argumento de `OpenAIEngine` que solo se puede pasar por nombre. Si lo omites o pasas el valor `None` de Python, el motor omite el campo. Si pasas una cadena como `"none"`, el motor la envía en cada solicitud, incluso cuando no hay tools.
 
-Con `provider="openai"` (valor predeterminado), el motor acepta los [valores de Chat Completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create) `"none"`, `"minimal"`, `"low"`, `"medium"`, `"high"`, `"xhigh"` y `"max"`. Otros proveedores pueden usar sus propias cadenas no vacías. El constructor lanza `ConfigurationError` si el valor no es válido, incluso si la cadena tiene espacios al principio o al final. Consulta qué valores admite tu modelo.
+El constructor valida el valor según `provider`, incluso si cambias `base_url`. Con `provider="openai"` (valor predeterminado), acepta los [valores de Chat Completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create) `"none"`, `"minimal"`, `"low"`, `"medium"`, `"high"`, `"xhigh"` y `"max"`. Para otros proveedores, el motor reenvía cualquier cadena no vacía sin espacios en blanco al principio ni al final. El constructor lanza `ConfigurationError` si el valor no es válido. Consulta qué valores admiten el endpoint y el modelo.
 
 ### Timeouts de las solicitudes a los motores
 

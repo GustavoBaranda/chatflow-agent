@@ -470,8 +470,8 @@ load_dotenv()
 
 > [!NOTE]
 > **Tools with reasoning models.**
-> * For tool calls and handoffs with [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna) or [GPT-6 Sol](https://developers.openai.com/api/docs/models/gpt-6-sol), pass `engine=OpenAIEngine(reasoning_effort="none")` to the `Agent`. Chat Completions requires this setting for function calling on these models. [#302](https://github.com/GustavoBaranda/chatflow-agent/issues/302#issuecomment-8079077981) reports the same workaround for GPT-5.6.
-> * This setting cannot enable tools on GPT-6 Astra, GPT-6.1 Sol or GPT-6.1 Terra. They require the Responses API for tool calling. GPT-6.2 Astra and GPT-6.2 Sol reject `"none"`.
+> * [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna) and [GPT-6 Sol](https://developers.openai.com/api/docs/models/gpt-6-sol) require `reasoning_effort="none"` for function calling in Chat Completions. For tools and handoffs, pass the model and engine to `Agent`, for example `model="gpt-6-luna"` and `engine=OpenAIEngine(reasoning_effort="none")`. [#302](https://github.com/GustavoBaranda/chatflow-agent/issues/302#issuecomment-8079077981) cites user reports that this also works with GPT-5.6.
+> * [GPT-6 Astra, GPT-6.1 Sol and GPT-6.1 Terra](https://developers.openai.com/api/docs/guides/latest-model?model=gpt-6-astra) require the Responses API for tool calling. [GPT-6.2 Astra and GPT-6.2 Sol](https://developers.openai.com/api/docs/guides/reasoning) reject `"none"`.
 > * `AnthropicEngine` does not keep Claude's thinking blocks between tool calls ([#303](https://github.com/GustavoBaranda/chatflow-agent/issues/303)). With models that think by default, such as Claude Sonnet 5.5 and 5.6, the reasoning is lost between calls, and the API can answer HTTP 400. According to Anthropic's documentation, `claude-sonnet-4-6` runs without thinking unless a request enables it.
 >
 > Recommended today for tools, according to each provider's documentation: `gemini-3.5-flash-lite`, `gpt-5.4-mini`, `claude-sonnet-4-6`, and `grok-4.7`.
@@ -489,9 +489,9 @@ load_dotenv()
 
 ### Reasoning effort for Chat Completions
 
-`OpenAIEngine` omits `reasoning_effort` by default and when you pass Python `None`. Set this keyword-only option to a string to send it on every request made by that engine, including requests without tools.
+`reasoning_effort` is a keyword-only argument to `OpenAIEngine`. Omit it or pass Python `None` to leave the field out of requests. Pass a string such as `"none"` to send it on every request from that engine, even without tools.
 
-With `provider="openai"` (the default), the engine accepts the [Chat Completions values](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create) `"none"`, `"minimal"`, `"low"`, `"medium"`, `"high"`, `"xhigh"` and `"max"`. Other providers can use their own non-empty strings. The constructor raises `ConfigurationError` for invalid values, including strings with leading or trailing whitespace. Check which values your model supports.
+The constructor validates the value by `provider`, even if you override `base_url`. With `provider="openai"` (the default), it accepts the [Chat Completions values](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create) `"none"`, `"minimal"`, `"low"`, `"medium"`, `"high"`, `"xhigh"` and `"max"`. For other providers, the engine forwards any non-empty string without leading or trailing whitespace. Invalid values raise `ConfigurationError` at construction. Check which values your endpoint and model support.
 
 ### Engine request timeouts
 

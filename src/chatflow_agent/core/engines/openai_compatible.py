@@ -55,7 +55,7 @@ if TYPE_CHECKING:
 # spec sets no limit). No limit is known for the other OpenAI-compatible providers.
 _OPENAI_MAX_TOOL_CALL_ID_LENGTH = 40
 
-# Chat Completions accepts different subsets by model. Other providers define their own values.
+# OpenAI's Chat Completions schema lists these values (#302). Support varies by model.
 _OPENAI_REASONING_EFFORTS = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
 
 # finish_reason values (#310). OpenAI documents stop, length, tool_calls and content_filter;
@@ -285,8 +285,9 @@ def _validate_reasoning_effort(value: str | None, provider: str) -> str | None:
 class OpenAIEngine(BaseEngine):
     """Universal OpenAI-compatible API engine powered by async httpx.
 
-    Leave ``reasoning_effort`` at ``None`` to omit it from requests. Pass the string
-    ``"none"`` for models that require it for Chat Completions tool calls and handoffs.
+    Leave ``reasoning_effort`` at ``None`` to omit it from requests. A string such as
+    ``"none"`` applies to every request from this engine, with or without tools.
+    Validation uses ``provider`` even when you override ``base_url``.
     """
 
     def __init__(
