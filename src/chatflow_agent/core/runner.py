@@ -24,7 +24,7 @@ from chatflow_agent.core._sync_work import (
 from chatflow_agent.core.agent import Agent
 from chatflow_agent.core.engines import BaseEngine, GeminiEngine, TurnUsage, resolve_engine
 from chatflow_agent.core.engines._http_pool import _ClientPool, _lent_pool
-from chatflow_agent.core.json_codec import MIN_TOOL_OUTPUT_BYTES, to_jsonable
+from chatflow_agent.core.json_codec import MIN_TOOL_OUTPUT_BYTES, to_jsonable_with_size
 from chatflow_agent.core.memory import (
     BaseSessionStore,
     SessionContext,
@@ -1388,8 +1388,9 @@ class Runner:
                             break
                         else:
                             try:
-                                content = to_jsonable(
-                                    raw_output, max_bytes=self.max_tool_output_bytes
+                                limit = self.max_tool_output_bytes
+                                content, size = to_jsonable_with_size(
+                                    raw_output, max_bytes=limit
                                 )
                             except JsonCodecError as err:
                                 # A circular reference or a non-string key (#315). The tool
@@ -1436,6 +1437,21 @@ class Runner:
                                     )
                                 )
                                 continue
+                            if limit is not None and size > limit:
+                                _log_turn_event(
+                                    logging.WARNING,
+                                    "turn.tool_output_truncated",
+                                    turn_id=active_turn_id,
+                                    session_id=session.session_id,
+                                    agent_name=current_agent.name,
+                                    message="Replaced output of tool '%s' (%d bytes, limit=%d)",
+                                    args=(call.name, size, limit),
+                                    extra_fields={
+                                        "tool_name": call.name,
+                                        "output_bytes": size,
+                                        "max_tool_output_bytes": limit,
+                                    },
+                                )
                             tool_results.append(
                                 ToolResult(tool_call_id=call.id, name=call.name, content=content)
                             )

@@ -35,6 +35,7 @@ __all__ = [
     "json_default",
     "json_default_coercing",
     "to_jsonable",
+    "to_jsonable_with_size",
     "dumps_json",
     "check_finite_json",
     "encode_tool_content",
@@ -79,13 +80,21 @@ def to_jsonable(value: Any, *, coerce: bool = True, max_bytes: int | None = None
     results. With a byte limit, replace oversized results with a complete JSON
     marker. Failures such as circular references raise :class:`JsonCodecError`.
     """
+    return to_jsonable_with_size(value, coerce=coerce, max_bytes=max_bytes)[0]
+
+
+def to_jsonable_with_size(
+    value: Any, *, coerce: bool = True, max_bytes: int | None = None
+) -> tuple[Any, int]:
+    """Return the JSON-friendly result and its original byte count in one encoding pass."""
     default = json_default_coercing if coerce else json_default
     try:
         # json.dumps escapes non-ASCII by default, so each character is one byte.
         encoded = json.dumps(value, default=default)
-        if max_bytes is not None and len(encoded) > max_bytes:
+        size = len(encoded)
+        if max_bytes is not None and size > max_bytes:
             encoded = _TRUNCATED_TOOL_OUTPUT
-        return json.loads(encoded)
+        return json.loads(encoded), size
     except Exception as err:
         raise JsonCodecError("value") from err
 

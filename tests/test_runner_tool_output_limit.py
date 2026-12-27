@@ -60,6 +60,47 @@ async def test_limit_counts_json_bytes_including_quotes_and_escapes(
     assert not result.is_error
 
 
+async def test_sync_result_warns_only_when_replaced(caplog: pytest.LogCaptureFixture) -> None:
+    agent = Agent(name="A", instructions="x")
+    private = "private tool result"
+    size = len(json.dumps(private).encode())
+
+    @agent.tool
+    def lookup() -> str:
+        """Look up a record."""
+        return private
+
+    with caplog.at_level(logging.WARNING, logger="chatflow_agent.runner"):
+        for limit in (size, size - 1):
+            script = ScriptedEngine([call_tool("lookup"), reply("done")])
+            script.attach(agent)
+            await Runner(agent, max_tool_output_bytes=limit).run_async("session", "look up")
+            results = script.calls[1].history[-1].tool_results
+            assert results and not results[0].is_error
+            assert results[0].content == (private if limit == size else {"truncated": True})
+
+    assert private not in caplog.text
+    warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(warnings) == 1
+    message = warnings[0].getMessage()
+    assert "lookup" in message
+    assert f"{size} bytes" in message
+    assert f"limit={size - 1}" in message
+
+
+async def test_unencodable_result_with_limit_is_still_an_error(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    value: list[object] = ["private tool result"]
+    value.append(value)
+    history = await _run(value, 19)
+    results = history[-1].tool_results
+    assert results and results[0].is_error
+    assert "could not be encoded" in results[0].content
+    assert "private tool result" not in caplog.text
+    assert not any(r.levelno == logging.WARNING for r in caplog.records)
+
+
 async def test_unlimited_by_default() -> None:
     value = {"rows": ["entry"] * 1000}
     history = await _run(value)
