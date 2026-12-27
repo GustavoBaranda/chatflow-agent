@@ -1010,7 +1010,7 @@ if __name__ == "__main__":
     channel.run()
 ```
 
-For voice notes, photos, stickers, documents and other attachments, the bot replies with `unsupported_media_message` without starting a turn. Captions are not sent to the agent. Set this keyword argument to customize the reply. `/start` and `/reset` keep their usual behavior.
+For voice notes, photos, stickers, documents and other attachments, the bot replies with `unsupported_media_message` without starting a turn. Captions are not sent to the agent. Set this keyword argument to customize the reply. Set `unsupported_media_message=None` to skip the built-in attachment handler and register your own. `/start` and `/reset` keep their usual behavior.
 
 > [!NOTE]
 > **Telegram `RetryAfter` wait limit (`max_retry_after_seconds`):** `max_retry_after_seconds` is a keyword-only option (default `60.0` seconds) that caps **each individual `RetryAfter` event** — it is not a global turn or delivery timeout. Each reply chunk allows up to 3 retries, so with the default `60.0` a single chunk can accumulate up to 180 seconds of sleep (excluding HTTP request times), and multi-chunk replies can accumulate additional wait across chunks. If Telegram requests a delay above `max_retry_after_seconds`, delivery aborts immediately without sleeping or retrying, without duplicating already-delivered chunks, and without appending `fallback_message` after partial delivery. Passing `max_retry_after_seconds=0.0` allows zero-second delays while rejecting any positive wait. Compared to earlier `0.4.0` prereleases, delays above 60 seconds now abort instead of sleeping for the full requested duration unless you raise `max_retry_after_seconds`.

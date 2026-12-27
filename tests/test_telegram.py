@@ -349,6 +349,28 @@ async def test_telegram_media_replies_without_a_turn(media: dict[str, Any]) -> N
     context.bot.send_chat_action.assert_not_called()
 
 
+def test_telegram_media_opt_out_leaves_voice_to_custom_handler() -> None:
+    from telegram import Update
+    from telegram.ext import MessageHandler, filters
+
+    channel = TelegramChannel(token="123456:test", unsupported_media_message=None)
+    custom = MessageHandler(filters.VOICE, AsyncMock())
+    channel.app.add_handler(custom)
+    update = Update.de_json(
+        {
+            "update_id": 1,
+            "message": {
+                "message_id": 1,
+                "date": 1,
+                "chat": {"id": 1, "type": "private"},
+                "voice": {"file_id": "v", "file_unique_id": "v", "duration": 1},
+            },
+        },
+        channel.app.bot,
+    )
+    assert next(h for h in channel.app.handlers[0] if h.check_update(update)) is custom
+
+
 @pytest.mark.parametrize("command", ["start", "reset"])
 def test_telegram_commands_keep_their_handlers(
     telegram_channel: TelegramChannel, command: str

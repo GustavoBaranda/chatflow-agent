@@ -102,7 +102,8 @@ class TelegramChannel(BaseChannel):
         concurrent_updates: bool | int | Any = False,
         max_retry_after_seconds: float = _DEFAULT_MAX_RETRY_AFTER_SECONDS,
         turn_timeout: float | None = None,
-        unsupported_media_message: str = "Por el momento solo puedo procesar mensajes de texto.",
+        unsupported_media_message: str
+        | None = "Por el momento solo puedo procesar mensajes de texto.",
     ) -> None:
         super().__init__()
         self.token = token
@@ -169,11 +170,14 @@ class TelegramChannel(BaseChannel):
         self.app.add_handler(CommandHandler("start", self._handle_start))
         self.app.add_handler(CommandHandler("reset", self._handle_reset))
         self.app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, self._handle_message))
-        self.app.add_handler(MessageHandler(filters.ATTACHMENT & ~filters.TEXT, self._handle_media))
+        if self.unsupported_media_message is not None:
+            self.app.add_handler(
+                MessageHandler(filters.ATTACHMENT & ~filters.TEXT, self._handle_media)
+            )
 
     async def _handle_media(self, update: Any, context: Any) -> None:
         """Reply to attachments without dispatching a turn, even if they have a caption."""
-        if update.effective_chat and update.message:
+        if self.unsupported_media_message is not None and update.effective_chat and update.message:
             await self._send_chunks(update, split_message(self.unsupported_media_message))
 
     async def _handle_start(self, update: Any, context: Any) -> None:
