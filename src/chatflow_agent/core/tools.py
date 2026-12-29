@@ -868,6 +868,55 @@ class Tool:
 
         return result
 
+    def _accepts_keywords(self, names: list[str]) -> bool:
+        """Whether the callable itself, ignoring ``__wrapped__``, takes ``names`` by keyword."""
+        try:
+            actual = inspect.signature(self.func, follow_wrapped=False).parameters
+        except (TypeError, ValueError):
+            return False
+        kinds = {parameter.kind for parameter in actual.values()}
+        # A generic wrapper(*args, **kwargs) forwards what it gets to the positional-only target.
+        if inspect.Parameter.VAR_POSITIONAL in kinds:
+            return False
+        by_keyword = (inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY)
+        return all(
+            actual[name].kind in by_keyword
+            if name in actual
+            else inspect.Parameter.VAR_KEYWORD in kinds
+            for name in names
+        )
+
+    def _bind_keyword_arguments(self, kwargs: dict[str, Any]) -> tuple[list[Any], dict[str, Any]]:
+        """Split tool arguments into the positional and keyword parts of the call.
+
+        Model arguments arrive by name, but a positional-only parameter must be passed by
+        position (#346). ``self.signature`` follows ``functools.wraps``, so a wrapper that
+        takes those names as keywords keeps receiving them that way.
+        """
+        positional_only = [
+            parameter
+            for parameter in self.signature.parameters.values()
+            if parameter.kind is inspect.Parameter.POSITIONAL_ONLY
+        ]
+        supplied_indexes = [
+            index for index, parameter in enumerate(positional_only) if parameter.name in kwargs
+        ]
+        if not supplied_indexes or self._accepts_keywords(
+            [positional_only[index].name for index in supplied_indexes]
+        ):
+            return [], kwargs
+
+        positional: list[Any] = []
+        call_kwargs = dict(kwargs)
+        for parameter in positional_only[: max(supplied_indexes) + 1]:
+            if parameter.name in call_kwargs:
+                positional.append(call_kwargs.pop(parameter.name))
+            elif parameter.default is not inspect.Parameter.empty:
+                positional.append(parameter.default)
+            else:
+                return [], kwargs
+        return positional, call_kwargs
+
     async def execute_async(self, /, **kwargs: Any) -> Any:
         """Execute the tool asynchronously with error handling.
 
@@ -884,11 +933,13 @@ class Tool:
             raise ToolExecutionError(tool_name=self.name, original_error=err) from err
 
         try:
+            positional, call_kwargs = self._bind_keyword_arguments(validated_kwargs)
             if self.is_async:
-                return await self.func(**validated_kwargs)
+                return await self.func(*positional, **call_kwargs)
             # Run sync function in an executor thread to avoid blocking event loop. Inside
             # a Runner turn its real lifetime is tracked even if this await is cancelled.
-            return await _run_sync_tool(self.func, validated_kwargs)
+            call = functools.partial(self.func, *positional) if positional else self.func
+            return await _run_sync_tool(call, call_kwargs)
         except Exception as err:
             raise ToolExecutionError(tool_name=self.name, original_error=err) from err
 
@@ -911,6 +962,7 @@ class Tool:
             raise ToolExecutionError(tool_name=self.name, original_error=err) from err
 
         try:
+            positional, call_kwargs = self._bind_keyword_arguments(validated_kwargs)
             if self.is_async:
                 try:
                     loop = asyncio.get_running_loop()
@@ -923,8 +975,8 @@ class Tool:
                         "from within an already-running event loop. "
                         f"Use 'await tool.execute_async(**kwargs)' instead."
                     )
-                return asyncio.run(self.func(**validated_kwargs))
-            return self.func(**validated_kwargs)
+                return asyncio.run(self.func(*positional, **call_kwargs))
+            return self.func(*positional, **call_kwargs)
         except Exception as err:
             raise ToolExecutionError(tool_name=self.name, original_error=err) from err
 

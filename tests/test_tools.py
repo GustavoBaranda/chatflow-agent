@@ -1,9 +1,10 @@
 """Tests for chatflow-agent tool introspection and execution engine."""
 
+import functools
 import logging
 import typing
-from collections.abc import Mapping, Sequence
-from typing import Annotated, Optional
+from collections.abc import Callable, Mapping, Sequence
+from typing import Annotated, Any, Optional
 
 import pytest
 
@@ -440,6 +441,110 @@ async def test_sync_tool_execute_async_succeeds() -> None:
     t = Tool(sample_function)
     result = await t.execute_async(query="async_thread_test", limit=3)
     assert result == {"query": "async_thread_test", "count": 3, "verbose": False}
+
+
+@pytest.mark.parametrize("validate_args", [True, False])
+def test_sync_tool_execute_binds_positional_only_arguments(validate_args: bool) -> None:
+    def describe(city: str, /, suffix: str = "!") -> str:
+        return city + suffix
+
+    wrapped = Tool(describe, validate_args=validate_args)
+
+    assert wrapped.execute(city="Paris") == "Paris!"
+    assert wrapped.execute(city="Paris", suffix=".") == "Paris."
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("validate_args", [True, False])
+async def test_async_tool_execute_binds_positional_only_arguments(validate_args: bool) -> None:
+    async def describe(city: str, /, suffix: str = "!") -> str:
+        return city + suffix
+
+    wrapped = Tool(describe, validate_args=validate_args)
+
+    assert await wrapped.execute_async(city="Paris") == "Paris!"
+    assert await wrapped.execute_async(city="Paris", suffix=".") == "Paris."
+
+
+def _keyword_only_wrapper(func: Callable[..., int]) -> Callable[..., int]:
+    @functools.wraps(func)
+    def wrapper(**kwargs: int) -> int:
+        return func(*kwargs.values())
+
+    return wrapper
+
+
+def _reordered_wrapper(func: Callable[..., int]) -> Callable[..., int]:
+    @functools.wraps(func)
+    def wrapper(b: int, a: int) -> int:
+        return func(a, b)
+
+    return wrapper
+
+
+def _generic_wrapper(func: Callable[..., int]) -> Callable[..., int]:
+    @functools.wraps(func)
+    def wrapper(*args: int, **kwargs: int) -> int:
+        return func(*args, **kwargs)
+
+    return wrapper
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("validate_args", [True, False])
+@pytest.mark.parametrize(
+    "decorate", [_keyword_only_wrapper, _reordered_wrapper, _generic_wrapper]
+)
+async def test_wrapped_positional_only_tool_gets_arguments_its_wrapper_accepts(
+    decorate: Callable[[Callable[..., int]], Callable[..., int]], validate_args: bool
+) -> None:
+    """``functools.wraps`` exposes the original signature, not what the wrapper accepts."""
+
+    @decorate
+    def subtract(a: int, b: int, /) -> int:
+        return a - b
+
+    wrapped = Tool(subtract, validate_args=validate_args)
+
+    assert wrapped.execute(a=5, b=3) == 2
+    assert await wrapped.execute_async(a=5, b=3) == 2
+
+
+@pytest.mark.parametrize("validate_args", [True, False])
+def test_omitted_positional_only_default_keeps_later_arguments_in_place(
+    validate_args: bool,
+) -> None:
+    def describe(city: str = "Paris", country: str = "France", /) -> str:
+        return f"{city}, {country}"
+
+    wrapped = Tool(describe, validate_args=validate_args)
+
+    assert wrapped.execute() == "Paris, France"
+    assert wrapped.execute(country="Texas") == "Paris, Texas"
+
+
+@pytest.mark.asyncio
+async def test_runner_executes_positional_only_tools() -> None:
+    """#346: a mixed signature works through Runner, for sync and async tools."""
+    from chatflow_agent import Agent, Runner
+    from chatflow_agent.testing import ScriptedEngine, call_tool, call_tools, reply
+
+    def book(city: str, /, nights: int, *, breakfast: bool = False) -> str:
+        return f"{city}:{nights}:{breakfast}"
+
+    async def book_async(city: str, /, nights: int, *, breakfast: bool = False) -> str:
+        return f"{city}:{nights}:{breakfast}"
+
+    agent = Agent(name="Travel", instructions="Book.", tools=[Tool(book), Tool(book_async)])
+    args: dict[str, Any] = {"city": "Paris", "nights": 2, "breakfast": True}
+    script = ScriptedEngine(
+        [call_tools(call_tool("book", **args), call_tool("book_async", **args)), reply("done")]
+    )
+    await Runner(agent, engine=script).run_async("positional-only", "book")
+
+    results = script.calls[1].history[-1].tool_results
+    assert results is not None
+    assert [(r.content, r.is_error) for r in results] == [("Paris:2:True", False)] * 2
 
 
 def test_variadic_parameters_are_not_exposed() -> None:
