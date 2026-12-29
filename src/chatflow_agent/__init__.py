@@ -50,7 +50,7 @@ from chatflow_agent.types import (
 # Alias for semantic consistency
 BaseSessionContext = SessionContext
 
-__version__ = "0.5.2"
+__version__ = "0.5.3"
 __all__ = [
     "__version__",
     "Agent",

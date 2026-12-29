@@ -431,7 +431,7 @@ Si encuentras un error:
 
 #### Cómo Elegir un Issue para Comenzar
 
-¿Buscás por dónde empezar? Revisa el [Issue Tracker](https://github.com/GustavoBaranda/chatflow-agent/issues) filtrando por:
+¿Buscas por dónde empezar? Revisa el [Issue Tracker](https://github.com/GustavoBaranda/chatflow-agent/issues) filtrando por:
 - `good first issue`: Tareas autocontenidas ideales para quienes se inician en el código.
 - `help wanted`: Tareas donde la comunidad busca activamente colaboradores.
 - `documentation`: Mejoras en guías, docstrings o ejemplos.

@@ -4,8 +4,9 @@
 
 > This guide covers the upgrade from `0.4.x` to `0.5.0`. The later `0.5.x` releases are
 > described in the [changelog](../CHANGELOG.md): `0.5.1` requires `model` on an `Agent` with a
-> non-Gemini `provider` or a `base_url`, and `0.5.2` changes several failure paths without
-> removing or renaming any public API.
+> non-Gemini `provider` or a `base_url`, `0.5.2` changes several failure paths, and `0.5.3`
+> makes `Runner.run()` wait for the turns queued with `spawn_turn()`. None of them removes or
+> renames any public API.
 
 ## Exhausted tool iterations raise `MaxIterationsError`
 

@@ -8,12 +8,12 @@
 
 ### Supported Versions
 
-Security patches and bug fixes are provided exclusively for the latest released version on a best-effort basis. Prior versions are not supported and do not receive maintenance or backported security updates.
+Security patches and bug fixes are provided exclusively for the latest released version on a best-effort basis. Prior versions are not supported and do not receive maintenance or backported security updates. The project is in Beta and has no stable release line: `0.4.0` and `0.4.1` were published as Production/Stable, but they are no longer supported (see [Version status](README.md#version-status)).
 
 | Version | Supported | Notes |
 |:-------:|:---------:|:------|
-| `0.5.2` (Latest) | :white_check_mark: | Current release (Beta), supported on a best-effort basis. |
-| `< 0.5.2` | :x: | Unsupported (including `0.5.1`, `0.5.0`, `0.4.1`, `0.4.0`, `0.3.x`, and `0.4.0` pre-releases). Please upgrade to the latest release (`0.5.2`); see the [0.5 migration guide](docs/MIGRATION_0.5.md). |
+| `0.5.3` (Latest) | :white_check_mark: | Current release (Beta), supported on a best-effort basis. |
+| `< 0.5.3` | :x: | Unsupported (including `0.5.2`, `0.5.1`, `0.5.0`, `0.4.1`, `0.4.0`, `0.3.x`, and `0.4.0` pre-releases). Please upgrade to the latest release (`0.5.3`); see the [0.5 migration guide](docs/MIGRATION_0.5.md). |
 
 ---
 
@@ -108,12 +108,12 @@ Thank you for helping keep `chatflow-agent` and its community safe!
 
 ### Versiones con Soporte
 
-Los parches de seguridad y correcciones de errores se proporcionan exclusivamente para la última versión publicada bajo la modalidad de mejor esfuerzo (*best-effort*). Las versiones anteriores no cuentan con soporte ni reciben mantenimiento o parches retrocompatibles.
+Los parches de seguridad y correcciones de errores se proporcionan exclusivamente para la última versión publicada bajo la modalidad de mejor esfuerzo (*best-effort*). Las versiones anteriores no cuentan con soporte ni reciben mantenimiento o parches retrocompatibles. El proyecto está en Beta y no tiene una línea de versiones estable: `0.4.0` y `0.4.1` se publicaron como Production/Stable, pero ya no tienen soporte (consulta [Estado de las versiones](README.es.md#estado-de-las-versiones)).
 
 | Versión | Con Soporte | Notas |
 |:-------:|:-----------:|:------|
-| `0.5.2` (Última) | :white_check_mark: | Versión actual (Beta), soportada bajo modalidad best-effort. |
-| `< 0.5.2` | :x: | Sin soporte (incluidas `0.5.1`, `0.5.0`, `0.4.1`, `0.4.0`, `0.3.x` y versiones preliminares de `0.4.0`). Actualiza a la última versión disponible (`0.5.2`); consulta la [guía de migración a 0.5](docs/es/MIGRATION_0.5.md). |
+| `0.5.3` (Última) | :white_check_mark: | Versión actual (Beta), soportada bajo modalidad best-effort. |
+| `< 0.5.3` | :x: | Sin soporte (incluidas `0.5.2`, `0.5.1`, `0.5.0`, `0.4.1`, `0.4.0`, `0.3.x` y versiones preliminares de `0.4.0`). Actualiza a la última versión disponible (`0.5.3`); consulta la [guía de migración a 0.5](docs/es/MIGRATION_0.5.md). |
 
 ---
 
@@ -148,7 +148,7 @@ logging.getLogger("httpx").setLevel(logging.WARNING)
 logging.getLogger("httpcore").setLevel(logging.WARNING)
 ```
 
-- Mantené `GeminiEngine(api_key_in_query=False)` (valor por defecto) siempre que el proveedor o proxy admita la cabecera `x-goog-api-key`.
+- Mantén `GeminiEngine(api_key_in_query=False)` (valor por defecto) siempre que el proveedor o proxy admita la cabecera `x-goog-api-key`.
 - **Limitaciones:** elevar el nivel de los loggers `httpx`/`httpcore` evita que estos registren URLs de solicitud y trazas HTTP de bajo nivel, pero no sanitiza credenciales en logs de acceso de proxies reversos, hooks personalizados de transporte HTTP, captura de `locals()` en herramientas APM ni otros loggers de terceros.
 
 ---
