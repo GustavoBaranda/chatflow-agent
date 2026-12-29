@@ -99,7 +99,7 @@ pip install "chatflow-agent[all]"
 ```
 
 > [!NOTE]
-> The `webhook` extra is deprecated in `0.5.0` and scheduled for removal in `0.6.0` (it continues to install `fastapi` and `uvicorn` throughout `0.5.x` for backward compatibility). Use `pip install "chatflow-agent[whatsapp]"` for `WhatsAppChannel`, install `fastapi` and `uvicorn` directly for your own FastAPI service, or install `starlette` and `uvicorn` directly to run [`examples/webhook_api_service.py`](examples/webhook_api_service.py).
+> The `webhook` extra, deprecated in `0.5.0`, is removed in `0.6.0`. Only the installation shortcut goes away: `WhatsAppChannel` and your own webhooks keep working. For your own FastAPI service, use `pip install chatflow-agent fastapi uvicorn`; to run [`examples/webhook_api_service.py`](examples/webhook_api_service.py), use `pip install chatflow-agent starlette uvicorn`. See the [0.6 migration guide](docs/MIGRATION_0.6.md).
 
 ### Version status
 
