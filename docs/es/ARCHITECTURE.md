@@ -392,6 +392,7 @@ Exception
       ├── CrossLoopTurnError        (también hereda de RuntimeError; turno de SessionStore ya en curso en otro bucle de eventos)
       ├── ReentrantTurnError        (también hereda de RuntimeError; lanzada ante reentrada en línea en la misma sesión)
       ├── SessionDeletedError       (solo SQLite: lanzada cuando una sesión almacenada se elimina durante un turno)
+      ├── SessionStorageError       (solo SQLite: falló una operación de la base; también hereda de la clase de error original de sqlite3)
       ├── MessageDedupNotSupportedError (lanzada cuando se pide a una tienda que registre un id que no persiste)
       ├── JsonCodecError            (lanzada cuando un valor no puede prepararse para codificación JSON)
       └── ChannelError              (channels/base.py; lanzada cuando falla una operación de canal o no hay Runner vinculado)

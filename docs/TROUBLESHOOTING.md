@@ -172,6 +172,7 @@ Waiting in the queue does not consume `llm_timeout_seconds`, so a message can ta
 **Cause:** every SQLite connection waits up to 10 seconds (`busy_timeout`) for another writer, such as another process or an external tool holding a write transaction. After that, the operation fails.
 
 - In a `Runner` turn, the error propagates from `run_async()`.
+- Since `0.6.0` the error is a `SessionStorageError`, which is also a `sqlite3.OperationalError`: catch either one.
 - In the WhatsApp webhook, the deduplication write fails and the request ends with HTTP 500 (`Message deduplication failed`). That message and the later ones of the delivery are not recorded; earlier messages of the same delivery still run, and Meta's retry processes only the missing ones.
 
 **Fix:** avoid long write transactions from other tools on the same database file. `SQLiteSessionStore` serializes turns of a session within one store and event loop; it does not coordinate several processes. Multi-process or multi-node deployments need an external store provided by the application.

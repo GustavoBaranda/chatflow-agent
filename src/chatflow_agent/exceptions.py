@@ -107,6 +107,16 @@ class SessionDeletedError(ChatFlowError):
     """Raised when a turn tries to store a message in a session that was deleted meanwhile."""
 
 
+class SessionStorageError(ChatFlowError):
+    """Raised by ``SQLiteSessionStore`` when a SQLite operation fails.
+
+    Examples: the database stays locked past the busy timeout, or its file is corrupted.
+    The error raised is also an instance of the ``sqlite3`` class of the original failure
+    (such as ``sqlite3.OperationalError``), so handlers for either one catch it. The
+    original error is its ``__cause__``.
+    """
+
+
 class MessageDedupNotSupportedError(ChatFlowError):
     """Raised when a store is asked to deduplicate a message id it does not record.
 
