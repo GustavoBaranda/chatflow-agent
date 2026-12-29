@@ -106,3 +106,28 @@ def test_unresolvable_stored_agent_logs_warning(
     assert any("not in the runner's agent graph" in r.getMessage() for r in caplog.records)
     assert not any("5491123456789" in r.getMessage() for r in caplog.records)
     store.close()
+
+
+def test_warning_names_the_agent_that_is_used(caplog: pytest.LogCaptureFixture) -> None:
+    default = Agent(name="Triage", instructions="Route users.")
+    graph = {"Triage": default}
+    with SQLiteSessionStore(":memory:") as store:
+        store.get_or_create("sid", Agent(name="Billing", instructions="Handle billing."))
+
+        with caplog.at_level(logging.WARNING):
+            loaded = store.get("sid", agent_resolver=graph.get)
+        assert loaded is not None
+        assert (loaded.active_agent.name, loaded.active_agent.instructions) == ("Billing", "")
+        assert [r.getMessage().split("; ")[1] for r in caplog.records] == [
+            "using a placeholder agent with that name."
+        ]
+
+        caplog.clear()
+        with caplog.at_level(logging.WARNING):
+            created = store.get_or_create("sid", default, agent_resolver=graph.get)
+            assert created.active_agent is default
+            created.refresh()
+        assert created.active_agent is default
+        assert [r.getMessage().split("; ")[1] for r in caplog.records] == [
+            "using the default agent."
+        ] * 2

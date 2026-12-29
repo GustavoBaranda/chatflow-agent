@@ -1516,7 +1516,7 @@ class SQLiteSessionStore(BaseSessionStore):
         if resolver is not None:
             active_agent = resolver(agent_name)
             if active_agent is None:
-                _warn_unresolved_agent(session_id, agent_name)
+                _warn_unresolved_agent(session_id, agent_name, placeholder=True)
         if active_agent is None:
             active_agent = Agent(name=agent_name, instructions="", model=DEFAULT_GEMINI_MODEL)
 
@@ -1569,13 +1569,20 @@ def _offloads_blocking_io(store: object) -> bool:
     return type(store) is SQLiteSessionStore and not store._in_memory
 
 
-def _warn_unresolved_agent(session_id: str, agent_name: str) -> None:
-    """Report a stored active agent that the caller's graph cannot resolve."""
+def _warn_unresolved_agent(
+    session_id: str, agent_name: str, *, placeholder: bool = False
+) -> None:
+    """Report a stored active agent that the caller's graph cannot resolve.
+
+    ``placeholder`` is true for ``get()``, which has no default agent to use and returns an
+    empty agent with the stored name instead.
+    """
     logger.warning(
         "Session %s: stored active agent %r is not in the runner's agent graph; "
-        "falling back to the default agent.",
+        "using %s.",
         mask_session_id(session_id),
         agent_name,
+        "a placeholder agent with that name" if placeholder else "the default agent",
     )
 
 
