@@ -1,4 +1,4 @@
-"""Packaging metadata tests for optional extras (Issue #273)."""
+"""Packaging metadata tests for optional extras (Issues #273 and #288)."""
 
 from __future__ import annotations
 
@@ -32,23 +32,18 @@ def _requires_for_extra(extra_name: str) -> set[str]:
     return matched
 
 
-def test_webhook_extra_still_provided_during_0_5_deprecation() -> None:
-    """In 0.5.x, the deprecated webhook extra remains exposed in Provides-Extra."""
+def test_webhook_extra_is_removed() -> None:
+    """The webhook extra, deprecated in 0.5.0, is gone; the other extras remain (#288)."""
     meta = importlib.metadata.metadata("chatflow-agent")
     extras = {e.lower() for e in (meta.get_all("Provides-Extra") or [])}
-    assert "webhook" in extras, f"Expected 'webhook' in Provides-Extra: {sorted(extras)}"
-    assert {"telegram", "whatsapp", "all", "dev"}.issubset(extras)
+    assert extras == {"telegram", "whatsapp", "all", "dev"}, _STALE_METADATA_HINT
+    assert _requires_for_extra("webhook") == set(), _STALE_METADATA_HINT
 
 
-def test_webhook_extra_matches_whatsapp_dependencies() -> None:
-    """The deprecated webhook extra must keep installing the same packages as whatsapp."""
-    whatsapp_reqs = _requires_for_extra("whatsapp")
-    webhook_reqs = _requires_for_extra("webhook")
-    assert whatsapp_reqs, "Expected requirements for the 'whatsapp' extra."
-    assert webhook_reqs == whatsapp_reqs, (
-        f"'webhook' requirements ({sorted(webhook_reqs)}) must match "
-        f"'whatsapp' ({sorted(whatsapp_reqs)})."
-    )
+def test_whatsapp_extra_installs_the_web_server_dependencies() -> None:
+    """The whatsapp extra is the replacement for webhook, so it must keep both packages."""
+    names = {re.split(r"[^A-Za-z0-9._-]", req, maxsplit=1)[0] for req in _requires_for_extra("whatsapp")}
+    assert names == {"fastapi", "uvicorn"}
 
 
 def test_all_extra_includes_telegram_and_whatsapp_without_webhook() -> None:
