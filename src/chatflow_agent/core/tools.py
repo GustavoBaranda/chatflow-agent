@@ -96,7 +96,11 @@ def _is_expressible_type(py_type: Any) -> bool:
         py_type = get_args(py_type)[0]
         origin = get_origin(py_type)
     if origin in (Union, types.UnionType):
-        return all(_is_expressible_type(arg) for arg in get_args(py_type) if arg is not type(None))
+        return all(
+            _is_expressible_type(arg)
+            for arg in get_args(py_type)
+            if arg is not type(None)
+        )
     container = origin or py_type
     return container in TYPE_MAP
 
@@ -151,7 +155,9 @@ def _union_to_schema(py_type: Any) -> dict[str, Any]:
             schema["nullable"] = True
         return schema
 
-    schema = {"anyOf": [_python_type_to_schema(member) for member in members]}
+    schema = {
+        "anyOf": [_python_type_to_schema(member) for member in members]
+    }
     if nullable:
         schema["nullable"] = True
     return schema
@@ -235,9 +241,7 @@ def _to_json_schema(schema: dict[str, Any]) -> dict[str, Any]:
             result["type"] = _JSON_TYPE_CASE.get(value.upper(), value.lower())
         elif key == "type" and isinstance(value, list):
             result["type"] = [
-                _JSON_TYPE_CASE.get(str(item).upper(), str(item).lower())
-                if isinstance(item, str)
-                else item
+                _JSON_TYPE_CASE.get(str(item).upper(), str(item).lower()) if isinstance(item, str) else item
                 for item in value
             ]
         elif key == "items":
@@ -445,7 +449,7 @@ def _format_validation_error(
         safe_param = root_key
         msg = e.get("msg", "invalid value")
         if msg.startswith("Value error, "):
-            msg = msg[len("Value error, ") :]
+            msg = msg[len("Value error, "):]
         elif msg == "Field required":
             msg = "value is required"
         if " [type=" in msg:
@@ -454,14 +458,12 @@ def _format_validation_error(
         messages.append(f"parameter '{safe_param}': {msg}")
 
     if len(raw_errors) > MAX_VALIDATION_ERRORS:
-        messages.append(
-            f"... ({len(raw_errors) - MAX_VALIDATION_ERRORS} additional errors omitted)"
-        )
+        messages.append(f"... ({len(raw_errors) - MAX_VALIDATION_ERRORS} additional errors omitted)")
 
     details = "; ".join(messages)
     full_message = f"Invalid arguments for tool '{tool_name}': {details}"
     if len(full_message) > MAX_ERROR_MESSAGE_LENGTH:
-        full_message = full_message[: MAX_ERROR_MESSAGE_LENGTH - 3] + "..."
+        full_message = full_message[:MAX_ERROR_MESSAGE_LENGTH - 3] + "..."
     return full_message
 
 
@@ -606,7 +608,9 @@ class Tool:
     ) -> None:
         self.func = func
         self.name = name or self._extract_name(func)
-        self.description = description or self._extract_description(func) or f"Execute {self.name}"
+        self.description = (
+            description or self._extract_description(func) or f"Execute {self.name}"
+        )
         self.signature = _resolve_signature(func, self.name)
         self.is_async = self._detect_async(func)
         self.parameters_schema = self._build_parameters_schema()
@@ -742,9 +746,7 @@ class Tool:
             try:
                 param_def = _python_type_to_schema(param.annotation)
             except ToolSchemaError as err:
-                raise ToolSchemaError(
-                    f"tool '{self.name}': parameter '{param_name}': {err}"
-                ) from err
+                raise ToolSchemaError(f"tool '{self.name}': parameter '{param_name}': {err}") from err
 
             if param.default is inspect.Parameter.empty:
                 required.append(param_name)
@@ -866,7 +868,31 @@ class Tool:
 
         return result
 
+    def _accepts_keywords(self, names: list[str]) -> bool:
+        """Whether the callable itself, ignoring ``__wrapped__``, takes ``names`` by keyword."""
+        try:
+            actual = inspect.signature(self.func, follow_wrapped=False).parameters
+        except (TypeError, ValueError):
+            return False
+        kinds = {parameter.kind for parameter in actual.values()}
+        # A generic wrapper(*args, **kwargs) forwards what it gets to the positional-only target.
+        if inspect.Parameter.VAR_POSITIONAL in kinds:
+            return False
+        by_keyword = (inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY)
+        return all(
+            actual[name].kind in by_keyword
+            if name in actual
+            else inspect.Parameter.VAR_KEYWORD in kinds
+            for name in names
+        )
+
     def _bind_keyword_arguments(self, kwargs: dict[str, Any]) -> tuple[list[Any], dict[str, Any]]:
+        """Split tool arguments into the positional and keyword parts of the call.
+
+        Model arguments arrive by name, but a positional-only parameter must be passed by
+        position (#346). ``self.signature`` follows ``functools.wraps``, so a wrapper that
+        takes those names as keywords keeps receiving them that way.
+        """
         positional_only = [
             parameter
             for parameter in self.signature.parameters.values()
@@ -875,7 +901,9 @@ class Tool:
         supplied_indexes = [
             index for index, parameter in enumerate(positional_only) if parameter.name in kwargs
         ]
-        if not supplied_indexes:
+        if not supplied_indexes or self._accepts_keywords(
+            [positional_only[index].name for index in supplied_indexes]
+        ):
             return [], kwargs
 
         positional: list[Any] = []
