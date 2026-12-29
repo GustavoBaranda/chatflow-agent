@@ -172,6 +172,7 @@ La espera en la cola no consume `llm_timeout_seconds`, así que un mensaje puede
 **Causa:** cada conexión SQLite espera hasta 10 segundos (`busy_timeout`) a que termine otro escritor, como otro proceso o una herramienta externa con una transacción de escritura abierta. Pasado ese tiempo, la operación falla.
 
 - En un turno del `Runner`, el error se propaga desde `run_async()`.
+- Desde `0.6.0` el error es un `SessionStorageError`, que también es un `sqlite3.OperationalError`: puedes capturar cualquiera de los dos.
 - En el webhook de WhatsApp, falla la escritura de deduplicación y la solicitud termina con HTTP 500 (`Message deduplication failed`). Ese mensaje y los siguientes de la entrega no se registran; los mensajes anteriores de la misma entrega se ejecutan igual, y el reintento de Meta procesa solo los que faltan.
 
 **Solución:** evita transacciones de escritura largas de otras herramientas sobre el mismo archivo de base de datos. `SQLiteSessionStore` serializa los turnos de una sesión dentro de un mismo almacén y bucle de eventos; no coordina varios procesos. Los despliegues con varios procesos o nodos necesitan un almacén externo provisto por la aplicación.

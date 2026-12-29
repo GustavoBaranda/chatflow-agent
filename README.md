@@ -744,6 +744,7 @@ Validation also applies when application code calls a decorated `Tool` directly,
 | `ReentrantTurnError` | `ChatFlowError`, `RuntimeError` | Raised when a turn attempts to start another turn for the same session inline. |
 | `CrossLoopTurnError` | `ChatFlowError`, `RuntimeError` | Raised by `SessionStore` when `run_async()` or `reset_session_async()` targets a session that is already in use on another event loop, instead of waiting on a lock that cannot be shared across loops. |
 | `SessionDeletedError` | `ChatFlowError` | Raised when a running SQLite turn's session is deleted concurrently. |
+| `SessionStorageError` | `ChatFlowError` | Raised by `SQLiteSessionStore` when a SQLite operation fails, such as a locked database or a corrupted file. It is also an instance of the original `sqlite3` class (for example, `sqlite3.OperationalError`), and `__cause__` holds the original error. |
 | `MessageDedupNotSupportedError` | `ChatFlowError` | Raised when `is_message_processed()` or `record_processed_message()` is called on a store that does not record message ids. |
 | `DependencyError` | `ChatFlowError` | Raised when an optional provider or channel package is not installed. |
 | `JsonCodecError` | `ChatFlowError` | Raised when session metadata or other JSON encoding cannot be completed without unsafe coercion. |

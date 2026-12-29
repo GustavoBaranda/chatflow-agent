@@ -19,6 +19,7 @@ from types import TracebackType
 from typing import Any, ClassVar, NoReturn, TypeVar, cast
 
 from chatflow_agent.core._redaction import mask_session_id
+from chatflow_agent.core._storage_errors import storage_errors, user_code
 from chatflow_agent.core.agent import DEFAULT_GEMINI_MODEL, Agent
 from chatflow_agent.core.json_codec import check_finite_json, dumps_json
 from chatflow_agent.exceptions import (
@@ -439,17 +440,18 @@ def _is_memory_sqlite_path(db_path: str) -> bool:
 def _get_sqlite_connection(db_path: str) -> Generator[sqlite3.Connection, None, None]:
     """Provide a transactional SQLite connection configured with WAL and busy_timeout."""
     use_uri = db_path.startswith("file:")
-    conn = sqlite3.connect(db_path, uri=use_uri, check_same_thread=False)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA busy_timeout = 10000")
-    if not _is_memory_sqlite_path(db_path):
-        conn.execute("PRAGMA journal_mode = WAL")
-        conn.execute("PRAGMA synchronous = NORMAL")
-    try:
-        yield conn
-        conn.commit()
-    finally:
-        conn.close()
+    with storage_errors():
+        conn = sqlite3.connect(db_path, uri=use_uri, check_same_thread=False)
+        try:
+            conn.row_factory = sqlite3.Row
+            conn.execute("PRAGMA busy_timeout = 10000")
+            if not _is_memory_sqlite_path(db_path):
+                conn.execute("PRAGMA journal_mode = WAL")
+                conn.execute("PRAGMA synchronous = NORMAL")
+            yield conn
+            conn.commit()
+        finally:
+            conn.close()
 
 
 class _SessionLockRegistry:
@@ -1232,11 +1234,12 @@ class SQLiteSessionStore(BaseSessionStore):
         self._in_memory = self.db_path == ":memory:"
         if self._in_memory:
             self._conn_path = f"file:chatflow_mem_{uuid.uuid4().hex}?mode=memory&cache=shared"
-            self._keeper_conn = sqlite3.connect(
-                self._conn_path, uri=True, check_same_thread=False
-            )
-            self._keeper_conn.row_factory = sqlite3.Row
-            self._keeper_conn.execute("PRAGMA busy_timeout = 10000")
+            with storage_errors():
+                self._keeper_conn = sqlite3.connect(
+                    self._conn_path, uri=True, check_same_thread=False
+                )
+                self._keeper_conn.row_factory = sqlite3.Row
+                self._keeper_conn.execute("PRAGMA busy_timeout = 10000")
         self._init_db()
 
     def _ensure_open(self) -> None:
@@ -1249,7 +1252,7 @@ class SQLiteSessionStore(BaseSessionStore):
         """Yield a transactional connection; in-memory stores share one locked keeper conn."""
         self._ensure_open()
         if self._in_memory:
-            with self._db_lock:
+            with storage_errors(), self._db_lock:
                 conn = self._keeper_conn
                 if conn is None:
                     raise RuntimeError("SQLiteSessionStore is closed and cannot be used")
@@ -1458,7 +1461,8 @@ class SQLiteSessionStore(BaseSessionStore):
             meta = json.loads(row["metadata_json"]) if row["metadata_json"] else {}
             active_agent = default_agent
             if resolver is not None:
-                resolved = resolver(agent_name)
+                with user_code():
+                    resolved = resolver(agent_name)
                 if resolved is not None:
                     active_agent = resolved
                 elif agent_name != default_agent.name:

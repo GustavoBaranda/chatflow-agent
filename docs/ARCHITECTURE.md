@@ -392,6 +392,7 @@ Exception
       ├── CrossLoopTurnError        (also subclasses RuntimeError; SessionStore turn already running on another event loop)
       ├── ReentrantTurnError        (also subclasses RuntimeError; raised on same-session inline re-entry)
       ├── SessionDeletedError       (SQLite only: raised when a stored session is deleted concurrently mid-turn)
+      ├── SessionStorageError       (SQLite only: a database operation failed; also subclasses the original sqlite3 error class)
       ├── MessageDedupNotSupportedError (raised when a store is asked to record an id it does not persist)
       ├── JsonCodecError            (raised when a value cannot be prepared for JSON encoding)
       └── ChannelError              (channels/base.py; raised when a channel operation fails or has no Runner attached)

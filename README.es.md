@@ -745,6 +745,7 @@ La validación también se aplica cuando el código de la aplicación llama dire
 | `ReentrantTurnError` | `ChatFlowError`, `RuntimeError` | Lanzada cuando un turno intenta iniciar otro turno de la misma sesión en línea. |
 | `CrossLoopTurnError` | `ChatFlowError`, `RuntimeError` | Lanzada por `SessionStore` cuando `run_async()` o `reset_session_async()` apuntan a una sesión que ya está en uso en otro bucle de eventos, en lugar de esperar un candado que no puede compartirse entre bucles. |
 | `SessionDeletedError` | `ChatFlowError` | Lanzada cuando la sesión SQLite de un turno en curso se elimina concurrentemente. |
+| `SessionStorageError` | `ChatFlowError` | Lanzada por `SQLiteSessionStore` cuando falla una operación de SQLite, como una base bloqueada o un archivo dañado. También es una instancia de la clase original de `sqlite3` (por ejemplo, `sqlite3.OperationalError`), y `__cause__` conserva el error original. |
 | `MessageDedupNotSupportedError` | `ChatFlowError` | Lanzada cuando se llama a `is_message_processed()` o `record_processed_message()` en un almacén que no registra ids de mensaje. |
 | `DependencyError` | `ChatFlowError` | Lanzada cuando falta instalar un paquete opcional de proveedor o canal. |
 | `JsonCodecError` | `ChatFlowError` | Lanzada cuando la codificación JSON de metadatos de sesión u otros valores no puede completarse sin una coerción insegura. |

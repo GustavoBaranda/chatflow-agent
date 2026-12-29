@@ -25,3 +25,32 @@ Also check `requirements.txt`, `pyproject.toml`, and Dockerfiles. With the old e
 does not fail: it prints a warning and installs `chatflow-agent` without `fastapi` and
 `uvicorn`. In a new environment, the problem appears only when your service starts and cannot
 import them.
+
+## SQLite errors are `SessionStorageError`
+
+Before `0.6.0`, a failed SQLite operation, such as a database that stays locked or a corrupted
+file, raised a plain `sqlite3` error. `except ChatFlowError` did not catch it. Now
+`SQLiteSessionStore` raises `SessionStorageError`, a `ChatFlowError`
+([#322](https://github.com/GustavoBaranda/chatflow-agent/issues/322)):
+
+```python
+from chatflow_agent import SessionStorageError
+
+try:
+    response = await runner.run_async(session_id, text)
+except SessionStorageError as err:
+    print(f"Session storage failed: {err}")
+```
+
+Existing `except sqlite3.OperationalError` and `except sqlite3.DatabaseError` handlers keep
+working, because the new error is also an instance of the original `sqlite3` class. The
+original error is available as `__cause__`.
+
+Check your code in these cases:
+
+- An `except ChatFlowError` placed before an `except sqlite3.Error` now catches these errors
+  first.
+- Code that compares the exact type (`type(err) is sqlite3.OperationalError`) no longer
+  matches.
+- The class name in logs changes, for example to `SessionStorageOperationalError`. Update
+  alerts that search for the old name.

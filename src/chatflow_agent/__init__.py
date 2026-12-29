@@ -34,6 +34,7 @@ from chatflow_agent.exceptions import (
     ProviderError,
     ReentrantTurnError,
     SessionDeletedError,
+    SessionStorageError,
     ToolArgumentValidationError,
     ToolExecutionError,
     ToolSchemaError,
@@ -94,4 +95,5 @@ __all__ = [
     "ReentrantTurnError",
     "MessageDedupNotSupportedError",
     "SessionDeletedError",
+    "SessionStorageError",
 ]
