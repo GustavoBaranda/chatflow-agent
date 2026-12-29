@@ -1175,6 +1175,7 @@ class Runner:
                                 role=Role.MODEL,
                                 content=turn_result.text,
                                 tool_calls=turn_result.tool_calls,
+                                provider_content=turn_result.provider_content,
                             ),
                         ),
                     )
@@ -1442,7 +1443,12 @@ class Runner:
                     await _run_blocking(
                         store,
                         functools.partial(
-                            session.add_message, Message(role=Role.MODEL, content=final_text)
+                            session.add_message,
+                            Message(
+                                role=Role.MODEL,
+                                content=final_text,
+                                provider_content=turn_result.provider_content,
+                            ),
                         ),
                     )
                     await self._commit_turn(session)

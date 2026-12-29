@@ -469,9 +469,9 @@ load_dotenv()
 | **vLLM / Servidor Local** | `OpenAIEngine` | *No requiere en `localhost`* | `base_url="http://localhost:8000/v1"`, `model="..."` |
 
 > [!NOTE]
-> **Tools con modelos de razonamiento.** Según la documentación de cada proveedor, los modelos de la tabla anterior son los recomendados para las llamadas a tools, incluidas las transferencias. Dos limitaciones actuales afectan a los modelos que razonan por defecto:
+> **Tools con modelos de razonamiento.** Según la documentación de cada proveedor, los modelos de la tabla anterior son los recomendados para las llamadas a tools, incluidas las transferencias.
 > * `OpenAIEngine` usa Chat Completions y todavía no puede enviar `reasoning_effort`. Los modelos GPT-5.6 y GPT-6 razonan por defecto, y Chat Completions rechaza sus tools salvo con `reasoning_effort="none"` ([#302](https://github.com/GustavoBaranda/chatflow-agent/issues/302)). Según la documentación de OpenAI, `gpt-5.4-mini` no razona por defecto.
-> * `AnthropicEngine` no conserva los bloques de thinking de Claude entre llamadas a tools ([#303](https://github.com/GustavoBaranda/chatflow-agent/issues/303)). Con los modelos que piensan por defecto, como Claude Sonnet 5.5 y 5.6, el razonamiento se pierde entre llamadas y la API puede responder HTTP 400. Según la documentación de Anthropic, `claude-sonnet-4-6` se ejecuta sin thinking salvo que una petición lo active.
+> * `AnthropicEngine` conserva los bloques `thinking` y `redacted_thinking` de Claude dentro del turno en curso cuando `model`, `system` y `tools` coinciden ([#303](https://github.com/GustavoBaranda/chatflow-agent/issues/303)); en turnos anteriores o cuando esos campos cambian, los omite (lo que provoca una pérdida silenciosa del razonamiento en lugar de un HTTP 400). `max_tokens` vale `4096` por defecto y el thinking consume ese límite, por lo que los modelos con thinking pueden necesitar un `max_tokens` mayor; las respuestas que alcanzan `max_tokens` solo con contenido de thinking lanzan `ProviderError`. `anthropic_version` se mantiene en `"2023-06-01"` por compatibilidad. Según la documentación de Anthropic, `claude-sonnet-4-6` se ejecuta sin thinking salvo que una petición lo active.
 >
 > Recomendados hoy para usar tools, según la documentación de cada proveedor: `gemini-3.5-flash-lite`, `gpt-5.4-mini`, `claude-sonnet-4-6` y `grok-4.7`.
 
