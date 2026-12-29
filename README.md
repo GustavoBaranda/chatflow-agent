@@ -26,7 +26,7 @@ pip install chatflow-agent
 `chatflow-agent` is an async-first Python framework for orchestrating multi-agent conversational workflows across real-world messaging channels. Inspired by lightweight agent handoff patterns, it combines provider-agnostic LLM engines with built-in concurrency locks, transactional turn rollbacks, SQLite persistence, and turnkey channel adapters for **WhatsApp (Meta Cloud API)**, **Telegram**, and **CLI**, plus a custom webhook example application.
 
 > [!NOTE]
-> **What's New in `0.5.2` (Beta, 2026-12-25):** Fixes for the `0.5` Beta. Engines now check why a response ended: no tool runs from a truncated response, and refused, filtered, or malformed responses raise `ProviderError` instead of being stored as a successful turn. Calls after a handoff in the same response are skipped, `OpenAIEngine` fails before sending when an official endpoint has no API key, and `TelegramChannel` no longer sends the fallback after a reply whose delivery is uncertain. `WhatsAppChannel` keeps the earlier messages of a delivery when a later deduplication write fails, masks phone numbers in background error logs, and raises `ConfigurationError` when `app_secret` is missing. No public API was removed or renamed. See the [0.5.2 changelog](CHANGELOG.md#052---2026-12-25). Upgrading from `0.4.x` still requires the [0.5 migration guide](docs/MIGRATION_0.5.md).
+> **What's New in `0.5.3` (Beta, 2026-12-29):** Fixes for the `0.5` Beta. `Runner.run()` now completes the follow-up turns queued with `spawn_turn()` instead of cancelling them, so it can take longer to return. The model can call tools with positional-only parameters, any failure while encoding a tool result becomes a tool error instead of failing the turn, and a failed SQLite commit restores the session once. `WhatsAppChannel` rejects webhooks when `app_secret` becomes empty after construction, and its logs no longer contain raw message IDs. No public API was removed or renamed. See the [0.5.3 changelog](CHANGELOG.md#053---2026-12-29). Upgrading from `0.4.x` still requires the [0.5 migration guide](docs/MIGRATION_0.5.md).
 
 ![chatflow-agent Architecture: Input Channels (WhatsApp, Telegram, Webhook, CLI) connected to Runner and Session Memory, orchestrating a Triage Agent and a Specialist Agent with autonomous peer handoff and @agent.tool actions](https://raw.githubusercontent.com/GustavoBaranda/chatflow-agent/main/docs/images/architecture-en.png)
 
@@ -65,7 +65,7 @@ pip install chatflow-agent
 
 ## Scope and limits
 
-`chatflow-agent` 0.5.2 runs one complete turn inside one process. The list below is that contract. It is not a schedule of later features. Mechanisms are in [Scope and limits](docs/ARCHITECTURE.md#scope-and-limits). What you see when a limit is hit is in [Troubleshooting](docs/TROUBLESHOOTING.md).
+`chatflow-agent` 0.5.3 runs one complete turn inside one process. The list below is that contract. It is not a schedule of later features. Mechanisms are in [Scope and limits](docs/ARCHITECTURE.md#scope-and-limits). What you see when a limit is hit is in [Troubleshooting](docs/TROUBLESHOOTING.md).
 
 * **Complete turns.** `Runner.run_async()` finishes a turn and returns one `AgentResponse`, or restores the checkpoint and raises. `BaseEngine.generate_turn_async()` returns one `EngineTurnResult` (`text`, `tool_calls`, `raw_response`, and optional `usage`) after the provider response is complete. There is no token-streaming method.
 * **Concurrency.** Turns of one session take an `asyncio.Lock` for one store instance and one running event loop. Other sessions can proceed. `SessionStore` raises `CrossLoopTurnError` when that session is already in use on another loop. `SQLiteSessionStore` does not raise that error, and turns from different loops can interleave. Separate processes and store instances are not coordinated.
@@ -100,6 +100,18 @@ pip install "chatflow-agent[all]"
 
 > [!NOTE]
 > The `webhook` extra is deprecated in `0.5.0` and scheduled for removal in `0.6.0` (it continues to install `fastapi` and `uvicorn` throughout `0.5.x` for backward compatibility). Use `pip install "chatflow-agent[whatsapp]"` for `WhatsAppChannel`, install `fastapi` and `uvicorn` directly for your own FastAPI service, or install `starlette` and `uvicorn` directly to run [`examples/webhook_api_service.py`](examples/webhook_api_service.py).
+
+### Version status
+
+`chatflow-agent` is in **Beta**, and there is no stable release line today. `pip install chatflow-agent` installs the latest `0.5.x` release, the only one that receives fixes.
+
+| Version | Published as | Status today |
+| :--- | :--- | :--- |
+| `0.5.x` | Beta | Current line. Only its latest release is supported. |
+| `0.4.0`, `0.4.1` | Production/Stable | Unsupported. The project moved to the Beta label in `0.5.0` ([#262](https://github.com/GustavoBaranda/chatflow-agent/issues/262)). |
+| `0.3.x` and earlier | Alpha | Unsupported. |
+
+A Beta release can change behavior. In a deployed application, pin the exact version you tested and read the [changelog](CHANGELOG.md) before upgrading. The support policy is in [SECURITY.md](SECURITY.md).
 
 ---
 
@@ -388,6 +400,26 @@ print(f"[{response.active_agent_name}]: {response.content}")
         <a href="https://github.com/volkan-creator">
           <img src="https://avatars.githubusercontent.com/u/79569887?v=4&s=100" width="64" height="64" alt="@volkan-creator" /><br />
           <sub><b>@volkan-creator</b></sub>
+        </a>
+      </td>
+      <td align="center" valign="top" width="16.66%">
+        <a href="https://github.com/loaff123">
+          <img src="https://avatars.githubusercontent.com/u/133622825?v=4&s=100" width="64" height="64" alt="@loaff123" /><br />
+          <sub><b>@loaff123</b></sub>
+        </a>
+      </td>
+      <td align="center" valign="top" width="16.66%">
+        <a href="https://github.com/DX39062">
+          <img src="https://avatars.githubusercontent.com/u/87467200?v=4&s=100" width="64" height="64" alt="@DX39062" /><br />
+          <sub><b>@DX39062</b></sub>
+        </a>
+      </td>
+    </tr>
+    <tr>
+      <td align="center" valign="top" width="16.66%">
+        <a href="https://github.com/alarape64">
+          <img src="https://avatars.githubusercontent.com/u/323359519?v=4&s=100" width="64" height="64" alt="@alarape64" /><br />
+          <sub><b>@alarape64</b></sub>
         </a>
       </td>
     </tr>
@@ -932,7 +964,7 @@ Record what each tool did outside the conversation history (the `operations` tab
 
 ### WhatsApp Channel (Meta Cloud API)
 
-Run a production webhook server compatible with the official Meta WhatsApp Business Cloud API (requires `pip install "chatflow-agent[whatsapp]"`):
+Run a webhook server compatible with the official Meta WhatsApp Business Cloud API (requires `pip install "chatflow-agent[whatsapp]"`):
 
 ```python
 from chatflow_agent import Agent, Runner, WhatsAppChannel

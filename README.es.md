@@ -26,7 +26,7 @@ pip install chatflow-agent
 `chatflow-agent` es un framework asíncrono de Python diseñado para orquestar flujos conversacionales multi-agente en canales de mensajería reales. Inspirado en patrones ligeros de transferencia entre agentes (handoffs), combina motores LLM multi-proveedor con candados de concurrencia por sesión, reversión transaccional ante fallos (rollback), persistencia en SQLite y conectores integrados para **WhatsApp (Meta Cloud API)**, **Telegram** y **CLI**, además de una aplicación de ejemplo para webhooks personalizados.
 
 > [!NOTE]
-> **Novedades en `0.5.2` (Beta, 2026-12-25):** correcciones para la Beta `0.5`. Los motores ahora revisan por qué terminó una respuesta: ninguna tool se ejecuta desde una respuesta truncada, y las respuestas rechazadas, filtradas o mal formadas lanzan `ProviderError` en lugar de guardarse como un turno exitoso. Las llamadas después de un handoff en la misma respuesta se omiten, `OpenAIEngine` falla antes de enviar cuando un endpoint oficial no tiene API key y `TelegramChannel` ya no envía el fallback después de una respuesta cuya entrega quedó en duda. `WhatsAppChannel` conserva los mensajes anteriores de una entrega cuando falla una escritura de deduplicación posterior, enmascara los números de teléfono en los logs de errores en segundo plano y lanza `ConfigurationError` cuando falta `app_secret`. No se eliminó ni se renombró ninguna API pública. Consulta el [registro de `0.5.2`](CHANGELOG.md#052---2026-12-25-1). Para actualizar desde `0.4.x` sigue siendo necesaria la [guía de migración a 0.5](docs/es/MIGRATION_0.5.md).
+> **Novedades en `0.5.3` (Beta, 2026-12-29):** correcciones para la Beta `0.5`. `Runner.run()` ahora completa los turnos encolados con `spawn_turn()` en lugar de cancelarlos, así que puede tardar más en retornar. El modelo puede llamar a tools con parámetros solo posicionales, cualquier fallo al codificar el resultado de una tool se convierte en un error de la tool en lugar de hacer fallar el turno, y un commit fallido de SQLite restaura la sesión una sola vez. `WhatsAppChannel` rechaza los webhooks cuando `app_secret` queda vacío después de crear el canal, y sus logs ya no contienen IDs de mensaje sin procesar. No se eliminó ni se renombró ninguna API pública. Consulta el [registro de `0.5.3`](CHANGELOG.md#053---2026-12-29-1). Para actualizar desde `0.4.x` sigue siendo necesaria la [guía de migración a 0.5](docs/es/MIGRATION_0.5.md).
 
 ![Arquitectura de chatflow-agent: Canales de Entrada (WhatsApp, Telegram, Webhook, CLI) conectados a Runner y Memoria de Sesión, orquestando un Agente Triage y un Especialista con handoff autónomo entre pares y herramientas @agent.tool](https://raw.githubusercontent.com/GustavoBaranda/chatflow-agent/main/docs/images/architecture-es.png)
 
@@ -65,7 +65,7 @@ pip install chatflow-agent
 
 ## Alcance y limitaciones
 
-`chatflow-agent` 0.5.2 ejecuta un turno completo dentro de un proceso. La lista siguiente es ese contrato. No es un calendario de funciones posteriores. Los mecanismos están en [Alcance y límites](docs/es/ARCHITECTURE.md#alcance-y-límites). Lo que se observa al alcanzar un límite está en [Solución de problemas](docs/es/TROUBLESHOOTING.md).
+`chatflow-agent` 0.5.3 ejecuta un turno completo dentro de un proceso. La lista siguiente es ese contrato. No es un calendario de funciones posteriores. Los mecanismos están en [Alcance y límites](docs/es/ARCHITECTURE.md#alcance-y-límites). Lo que se observa al alcanzar un límite está en [Solución de problemas](docs/es/TROUBLESHOOTING.md).
 
 * **Turnos completos.** `Runner.run_async()` termina un turno y devuelve un `AgentResponse`, o restaura el checkpoint y lanza. `BaseEngine.generate_turn_async()` devuelve un `EngineTurnResult` (`text`, `tool_calls`, `raw_response` y `usage` opcional) cuando la respuesta del proveedor está completa. No hay un método de streaming de tokens.
 * **Concurrencia.** Los turnos de una sesión toman un `asyncio.Lock` para una instancia de almacén y un bucle de eventos en ejecución. Otras sesiones pueden avanzar. `SessionStore` lanza `CrossLoopTurnError` cuando esa sesión ya está en uso en otro bucle. `SQLiteSessionStore` no lanza ese error, y los turnos de bucles distintos pueden intercalarse. Los procesos separados y las instancias de almacén distintas no se coordinan.
@@ -100,6 +100,18 @@ pip install "chatflow-agent[all]"
 
 > [!NOTE]
 > El extra `webhook` está deprecado en `0.5.0` y su eliminación está prevista para `0.6.0` (sigue instalando `fastapi` y `uvicorn` durante toda la serie `0.5.x` por compatibilidad). Usa `pip install "chatflow-agent[whatsapp]"` para `WhatsAppChannel`, instala `fastapi` y `uvicorn` directamente para tus propios servicios FastAPI, o instala `starlette` y `uvicorn` directamente para ejecutar [`examples/webhook_api_service.py`](examples/webhook_api_service.py).
+
+### Estado de las versiones
+
+`chatflow-agent` está en **Beta**, y hoy no hay una línea de versiones estable. `pip install chatflow-agent` instala la última versión `0.5.x`, la única que recibe correcciones.
+
+| Versión | Publicada como | Estado actual |
+| :--- | :--- | :--- |
+| `0.5.x` | Beta | Línea actual. Solo su última versión tiene soporte. |
+| `0.4.0`, `0.4.1` | Production/Stable | Sin soporte. El proyecto pasó a la etiqueta Beta en `0.5.0` ([#262](https://github.com/GustavoBaranda/chatflow-agent/issues/262)). |
+| `0.3.x` y anteriores | Alpha | Sin soporte. |
+
+Una versión Beta puede cambiar su comportamiento. En una aplicación desplegada, fija la versión exacta que probaste y lee el [registro de cambios](CHANGELOG.md) antes de actualizar. La política de soporte está en [SECURITY.md](SECURITY.md).
 
 ---
 
@@ -390,6 +402,26 @@ print(f"[{response.active_agent_name}]: {response.content}")
           <sub><b>@volkan-creator</b></sub>
         </a>
       </td>
+      <td align="center" valign="top" width="16.66%">
+        <a href="https://github.com/loaff123">
+          <img src="https://avatars.githubusercontent.com/u/133622825?v=4&s=100" width="64" height="64" alt="@loaff123" /><br />
+          <sub><b>@loaff123</b></sub>
+        </a>
+      </td>
+      <td align="center" valign="top" width="16.66%">
+        <a href="https://github.com/DX39062">
+          <img src="https://avatars.githubusercontent.com/u/87467200?v=4&s=100" width="64" height="64" alt="@DX39062" /><br />
+          <sub><b>@DX39062</b></sub>
+        </a>
+      </td>
+    </tr>
+    <tr>
+      <td align="center" valign="top" width="16.66%">
+        <a href="https://github.com/alarape64">
+          <img src="https://avatars.githubusercontent.com/u/323359519?v=4&s=100" width="64" height="64" alt="@alarape64" /><br />
+          <sub><b>@alarape64</b></sub>
+        </a>
+      </td>
     </tr>
   </tbody>
 </table>
@@ -491,10 +523,10 @@ load_dotenv()
 Estos límites se aplican a un intento HTTP. Son independientes del límite del turno. La espera entre reintentos queda fuera del timeout del intento.
 
 * **`GeminiEngine(timeout_seconds=30.0)` acota cada intento en total.** `generate_turn_async()` envuelve el POST en `asyncio.wait_for(..., timeout=timeout_seconds)`. Una respuesta lenta o que llega de a poco no puede superar ese valor. El valor tiene que ser un número finito de segundos mayor que 0; un booleano, `0`, un negativo, `None` o un número no finito lanza `ConfigurationError`. Un cliente que el motor abre para ese intento se construye con el mismo timeout de `httpx`. Dentro de `async with runner:`, el pool compartido no tiene un timeout de cliente; cada solicitud pasa `timeout=timeout_seconds`.
-* **`OpenAIEngine(timeout=60.0)` y `AnthropicEngine(timeout=60.0)` acotan cada operación HTTP, no el intento completo.** El número se pasa a `httpx.AsyncClient`, que lo aplica por separado a connect, read, write y pool. Una respuesta que sigue entregando bytes dentro de cada ventana de lectura puede tardar más que `timeout`. Para acotar la duración total de cada intento HTTP individual (sin incluir el backoff entre reintentos), pasá el parámetro opcional solo por palabra clave `attempt_timeout_seconds` (número positivo y finito; por defecto `None`, conservando el comportamiento actual). Al vencer, el intento se cancela, se lanza `ProviderError` y no se reintenta.
+* **`OpenAIEngine(timeout=60.0)` y `AnthropicEngine(timeout=60.0)` acotan cada operación HTTP, no el intento completo.** El número se pasa a `httpx.AsyncClient`, que lo aplica por separado a connect, read, write y pool. Una respuesta que sigue entregando bytes dentro de cada ventana de lectura puede tardar más que `timeout`. Para acotar la duración total de cada intento HTTP individual (sin incluir el backoff entre reintentos), pasa el parámetro opcional solo por palabra clave `attempt_timeout_seconds` (número positivo y finito; por defecto `None`, conservando el comportamiento actual). Al vencer, el intento se cancela, se lanza `ProviderError` y no se reintenta.
 * **Qué se reintenta.** Un timeout de lectura, escritura o pool lanza `ProviderError` y no se reintenta. El vencimiento de `attempt_timeout_seconds` en `OpenAIEngine` o `AnthropicEngine` también lanza `ProviderError` y no se reintenta. `ConnectError` y `ConnectTimeout` sí se reintentan. En Gemini, un `asyncio.TimeoutError` del intento completo se reintenta solo cuando la traza del intento muestra que la conexión todavía se estaba abriendo y la solicitud no había empezado a enviarse. Los estados HTTP reintentables son `429`, `500`, `502`, `503` y `504`, más `529` en Anthropic. Un solo contador empieza en 0 y lo comparten esos fallos de conexión y esos estados. Mientras sea menor que `max_retries`, el motor espera y vuelve a intentar. `max_retries` vale 3 por defecto: un intento inicial más como máximo 3 reintentos (4 intentos). `GeminiEngine` lo recibe como argumento normal del constructor. `OpenAIEngine` y `AnthropicEngine` lo reciben solo por palabra clave, por ejemplo `OpenAIEngine(api_key=..., max_retries=1)`. Un booleano, un negativo o un valor que no es un entero lanza `ConfigurationError`; `0` está permitido.
 * **La espera entre intentos** es backoff exponencial con jitter. La base exponencial es `base_delay` (`1.0` segundos por defecto) y el sleep queda acotado por `max_delay` (`10.0` segundos por defecto), así que nunca supera `max_delay`. `GeminiEngine` recibe ambos como argumentos normales del constructor. En `OpenAIEngine` y `AnthropicEngine` ambos son solo por palabra clave, por ejemplo `AnthropicEngine(api_key=..., base_delay=0.5, max_delay=4.0)`. Un booleano, un número negativo o un número no finito lanza `ConfigurationError`; `0` está permitido. `max_delay` puede ser menor que `base_delay`. En un reintento por estado, un `Retry-After` numérico válido reemplaza la base exponencial; Gemini también acepta una fecha HTTP. Un `Retry-After` inválido, negativo o no finito se ignora. Los reintentos de conexión no leen `Retry-After`. Esa espera no forma parte de `timeout`, `attempt_timeout_seconds` ni `timeout_seconds`.
-* **Un turno completo** se acota con `Runner.run_async(..., turn_timeout=...)`, solo por palabra clave. El límite empieza cuando el turno tiene el lock de la sesión, así que la espera en cola no cuenta. Debe ser un número positivo y finito; `None` (el valor por defecto) no pone límite. Al vencer se cancela el trabajo asíncrono del turno, se restaura la sesión y se lanza `TimeoutError`. No detiene una tool síncrona (`def`) que ya empezó en su hilo de trabajo; la sesión queda protegida hasta que esa tool retorna. Consultá [Resiliencia y concurrencia en producción](#resiliencia-y-concurrencia-en-producción). `Runner.run(..., *, turn_timeout=None)` reenvía ese mismo límite, solo por palabra clave, a `run_async()`; el rollback ocurre a tiempo, pero `run()` puede retornar después del límite mientras termina una tool síncrona que ya estaba en ejecución. `CLIChannel(..., *, turn_timeout=None)` reenvía ese valor, solo por palabra clave, a `run()` en cada turno que despacha, desde el bucle interactivo y desde `send_message()` ([#266](https://github.com/GustavoBaranda/chatflow-agent/issues/266)). `None`, el valor por defecto, mantiene el turno del CLI sin límite. Al vencer, el CLI muestra el timeout en stderr y lee la línea siguiente; el runner ya revirtió la sesión. Una tool síncrona que ya empezó sigue ejecutándose, y `run()` la espera como se describe más abajo para `Runner.run()`. `TelegramChannel(..., *, turn_timeout=None)` reenvía ese valor, solo por palabra clave, a `run_async()` ([#239](https://github.com/GustavoBaranda/chatflow-agent/issues/239)). `None`, el valor por defecto, conserva el despacho anterior, sin límite. Un número positivo y finito revierte el turno al vencer y el bot envía `fallback_message`. Configuralo en producción cuando `concurrent_updates` es `False` o las tools son síncronas, para que un turno trabado no retenga los updates posteriores; una tool síncrona que ya empezó sigue protegiendo solo ese chat. `WhatsAppChannel(llm_timeout_seconds=120.0)` aplica ese valor como límite del turno después de tomar el lock; `None` o `inf` no ponen límite, y `queue_timeout_seconds` acota solo la espera de la sesión.
+* **Un turno completo** se acota con `Runner.run_async(..., turn_timeout=...)`, solo por palabra clave. El límite empieza cuando el turno tiene el lock de la sesión, así que la espera en cola no cuenta. Debe ser un número positivo y finito; `None` (el valor por defecto) no pone límite. Al vencer se cancela el trabajo asíncrono del turno, se restaura la sesión y se lanza `TimeoutError`. No detiene una tool síncrona (`def`) que ya empezó en su hilo de trabajo; la sesión queda protegida hasta que esa tool retorna. Consulta [Resiliencia y concurrencia en producción](#resiliencia-y-concurrencia-en-producción). `Runner.run(..., *, turn_timeout=None)` reenvía ese mismo límite, solo por palabra clave, a `run_async()`; el rollback ocurre a tiempo, pero `run()` puede retornar después del límite mientras termina una tool síncrona que ya estaba en ejecución. `CLIChannel(..., *, turn_timeout=None)` reenvía ese valor, solo por palabra clave, a `run()` en cada turno que despacha, desde el bucle interactivo y desde `send_message()` ([#266](https://github.com/GustavoBaranda/chatflow-agent/issues/266)). `None`, el valor por defecto, mantiene el turno del CLI sin límite. Al vencer, el CLI muestra el timeout en stderr y lee la línea siguiente; el runner ya revirtió la sesión. Una tool síncrona que ya empezó sigue ejecutándose, y `run()` la espera como se describe más abajo para `Runner.run()`. `TelegramChannel(..., *, turn_timeout=None)` reenvía ese valor, solo por palabra clave, a `run_async()` ([#239](https://github.com/GustavoBaranda/chatflow-agent/issues/239)). `None`, el valor por defecto, conserva el despacho anterior, sin límite. Un número positivo y finito revierte el turno al vencer y el bot envía `fallback_message`. Configúralo en producción cuando `concurrent_updates` es `False` o las tools son síncronas, para que un turno trabado no retenga los updates posteriores; una tool síncrona que ya empezó sigue protegiendo solo ese chat. `WhatsAppChannel(llm_timeout_seconds=120.0)` aplica ese valor como límite del turno después de tomar el lock; `None` o `inf` no ponen límite, y `queue_timeout_seconds` acota solo la espera de la sesión.
 * **Un `http_client` inyectado conserva su propio timeout de `httpx`, y el motor nunca lo cierra.** `OpenAIEngine` y `AnthropicEngine` entonces no aplican su parámetro `timeout` a la solicitud, aunque `attempt_timeout_seconds` (si está configurado) sigue envolviendo cada intento en `asyncio.wait_for`. `GeminiEngine` sigue envolviendo el intento en `asyncio.wait_for(..., timeout=timeout_seconds)` y no reemplaza el timeout configurado en ese cliente, así que el límite del cliente puede dispararse antes.
 
 En resumen: `timeout` es el límite por operación de `httpx`, `attempt_timeout_seconds` acota en total un único intento HTTP (sin incluir backoff ni reintentos) y `Runner.run_async(..., turn_timeout=...)` / `Runner.run(..., *, turn_timeout=...)` acota el trabajo asíncrono del turno completo entre intentos, backoff, tools y handoffs.
@@ -528,7 +560,7 @@ Al ejecutar un turno para un `Agent`, el `Runner` resuelve el motor LLM en este 
 >
 > **`GeminiEngine.client` fue eliminado en v0.4.0.** Ese atributo almacenaba el cliente de `google-genai`, que ya no es una dependencia del proyecto. Asignarle un objeto simulado (mock) ya no tiene efecto. Si necesitas invocar el SDK directamente, instala `google-genai` y crea tu propio cliente. Para simular respuestas de Gemini en tests o personalizar el transporte HTTP, pasa un `httpx.AsyncClient` mediante `GeminiEngine(http_client=...)`; el cliente permanece bajo tu control y debe usarse en un único event loop. Consulta el [CHANGELOG](CHANGELOG.md) para ver los pasos de migración.
 >
-> **Preferí autenticación por cabecera (`api_key_in_query=False`).** Por defecto, `GeminiEngine` envía la clave API en la cabecera `x-goog-api-key`. Mantené `api_key_in_query=False` siempre que sea compatible con tu endpoint: `api_key_in_query=True` incluye la clave en la URL (`?key=...`), que `httpx` registra en nivel `INFO`. Consultá [SECURITY.md](SECURITY.md#seguridad-operativa-registro-de-dependencias-http) para configurar el logging HTTP de forma segura.
+> **Prefiere autenticación por cabecera (`api_key_in_query=False`).** Por defecto, `GeminiEngine` envía la clave API en la cabecera `x-goog-api-key`. Mantén `api_key_in_query=False` siempre que sea compatible con tu endpoint: `api_key_in_query=True` incluye la clave en la URL (`?key=...`), que `httpx` registra en nivel `INFO`. Consulta [SECURITY.md](SECURITY.md#seguridad-operativa-registro-de-dependencias-http) para configurar el logging HTTP de forma segura.
 
 ---
 
@@ -933,7 +965,7 @@ Registra lo que hizo cada tool fuera del historial de la conversación (la tabla
 
 ### Canal de WhatsApp (Meta Cloud API)
 
-Ejecuta un servidor de webhook listo para producción, compatible con la API oficial de WhatsApp Business en Meta Cloud (requiere `pip install "chatflow-agent[whatsapp]"`):
+Ejecuta un servidor de webhook compatible con la API oficial de WhatsApp Business en Meta Cloud (requiere `pip install "chatflow-agent[whatsapp]"`):
 
 ```python
 from chatflow_agent import Agent, Runner, WhatsAppChannel
@@ -1017,7 +1049,7 @@ if __name__ == "__main__":
 
 > **Errores al entregar la respuesta en Telegram:** cuando el turno terminó bien pero falla el envío de un fragmento de la respuesta, la clase del error decide qué pasa. `TimedOut` y cualquier otro `NetworkError` dejan la entrega en duda (el fragmento pudo haber llegado al chat), así que no se envía `fallback_message` y el fragmento no se reintenta. `BadRequest` es un rechazo claro: se envía `fallback_message` si todavía no se entregó ningún fragmento. `Forbidden` suele indicar que el usuario bloqueó al bot, así que solo se registra. `RetryAfter` sigue el límite anterior, y cualquier otro error envía `fallback_message` si todavía no se entregó ningún fragmento. Los logs nombran solo la clase del error. Un turno que falla o vence su tiempo sigue enviando `fallback_message`.
 >
-> **Logging HTTP con `TelegramChannel`:** la Bot API de Telegram incluye el token del bot en la ruta de cada URL, y `python-telegram-bot` utiliza `httpx` internamente. Si tu aplicación habilita logging en nivel `INFO` o `DEBUG` (por ejemplo `logging.basicConfig(level=logging.INFO)`), configurá `logging.getLogger("httpx").setLevel(logging.WARNING)` y `logging.getLogger("httpcore").setLevel(logging.WARNING)` para evitar registrar URLs de solicitud y trazas HTTP de bajo nivel. Consultá [SECURITY.md](SECURITY.md#seguridad-operativa-registro-de-dependencias-http) y la [Guía de Solución de Problemas](docs/es/TROUBLESHOOTING.md#logs-de-dependencias-http-httpx-y-httpcore).
+> **Logging HTTP con `TelegramChannel`:** la Bot API de Telegram incluye el token del bot en la ruta de cada URL, y `python-telegram-bot` utiliza `httpx` internamente. Si tu aplicación habilita logging en nivel `INFO` o `DEBUG` (por ejemplo `logging.basicConfig(level=logging.INFO)`), configura `logging.getLogger("httpx").setLevel(logging.WARNING)` y `logging.getLogger("httpcore").setLevel(logging.WARNING)` para evitar registrar URLs de solicitud y trazas HTTP de bajo nivel. Consulta [SECURITY.md](SECURITY.md#seguridad-operativa-registro-de-dependencias-http) y la [Guía de Solución de Problemas](docs/es/TROUBLESHOOTING.md#logs-de-dependencias-http-httpx-y-httpcore).
 
 ### Terminal interactiva (CLI)
 

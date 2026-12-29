@@ -16,6 +16,49 @@ Versioning / Versionado: [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-12-29
+
+Fixes for the `0.5` Beta. No public name, parameter, or default was added, removed, or renamed. `Runner.run()` can now take longer to return: see "Changed".
+
+### Changed
+
+- **`Runner.run()` completes the follow-ups queued with `spawn_turn()`** ([#343](https://github.com/GustavoBaranda/chatflow-agent/issues/343)). `run()` closes its event loop when it returns, and it silently cancelled those turns. It now waits for them, including follow-ups queued by other follow-ups, and still returns the response of the first turn. `turn_timeout`, when set, also bounds that wait as a whole; without it, follow-ups that never stop queueing others keep `run()` waiting. If the first turn fails, the wait expires, or `run()` is interrupted, the unfinished follow-ups are cancelled and rolled back, and one `WARNING` counts them by reason without session IDs. `run_async()` is unchanged.
+
+### Fixed
+
+- **Tools with positional-only parameters can be called by the model** ([#346](https://github.com/GustavoBaranda/chatflow-agent/issues/346)). A tool such as `def lookup(city, /)` always failed, because arguments were passed by name. Positional-only parameters are now passed by position, for sync and async tools. Wrappers that use `functools.wraps` keep receiving the arguments the way they accept them.
+- **Any failure while encoding a tool result becomes a tool error** ([#345](https://github.com/GustavoBaranda/chatflow-agent/issues/345)). `0.5.2` covered circular references and non-string keys; a broken `__str__`, a failing serializer, or the recursion limit still made the whole turn fail after the tool had run. The turn now continues with an error `ToolResult`, and the raw result is neither logged nor sent to the model.
+- **A failed SQLite commit restores the session once** ([#342](https://github.com/GustavoBaranda/chatflow-agent/issues/342)). The second restore rewrote the session's rows and could delete messages written by another context.
+
+### Security
+
+- **WhatsApp webhooks are rejected when `app_secret` becomes empty after construction** ([#344](https://github.com/GustavoBaranda/chatflow-agent/issues/344)). With `verify_signature=True`, clearing `app_secret` on an existing channel skipped the signature check and accepted unsigned requests. They now get HTTP 403.
+- **WhatsApp logs no longer contain raw message IDs** ([#341](https://github.com/GustavoBaranda/chatflow-agent/issues/341)). A `wamid` can reveal the sender's number. Logs now show a short SHA-256 reference, the same one for a duplicate and for a background error, so entries can still be matched. Outbound errors also mask the recipient. The session store and the dispatch metadata keep the original ID.
+
+### Documentation
+
+- **The README and the troubleshooting guide point to the 0.5 migration guide first** ([#360](https://github.com/GustavoBaranda/chatflow-agent/pull/360)). The 0.4 guide stays for upgrades from `0.3.x`.
+- **The README, the contributing guide, and the "New issue" page link to GitHub Discussions** ([#349](https://github.com/GustavoBaranda/chatflow-agent/pull/349)).
+
+### Tests
+
+- **Calls to a tool the active agent does not have are covered**, before and after a handoff ([#347](https://github.com/GustavoBaranda/chatflow-agent/issues/347)).
+- **Two Gemini lifecycle tests now also run on Windows** ([#357](https://github.com/GustavoBaranda/chatflow-agent/pull/357)).
+
+### Contributors
+
+We thank the 4 community contributors whose merged pull requests are included since `0.5.2`. Each pull request was reviewed and merged by repository maintainer [@GustavoBaranda](https://github.com/GustavoBaranda).
+
+- [@alarape64](https://github.com/alarape64) — [#350](https://github.com/GustavoBaranda/chatflow-agent/pull/350): Made tools with positional-only parameters callable by the model.
+- [@DX39062](https://github.com/DX39062) — [#351](https://github.com/GustavoBaranda/chatflow-agent/pull/351), [#352](https://github.com/GustavoBaranda/chatflow-agent/pull/352): Turned every tool result encoding failure into a tool error, and made a failed SQLite commit restore the session once.
+- [@helmipradita](https://github.com/helmipradita) — [#353](https://github.com/GustavoBaranda/chatflow-agent/pull/353): Rejected unsigned WhatsApp webhooks when `app_secret` is cleared after construction.
+- [@loaff123](https://github.com/loaff123) — [#354](https://github.com/GustavoBaranda/chatflow-agent/pull/354), [#356](https://github.com/GustavoBaranda/chatflow-agent/pull/356): Covered calls to unknown tools, and removed raw message IDs and phone numbers from the WhatsApp logs.
+
+### Known issues
+
+- `Agent(engine=OpenAIEngine(...))` or `Runner(engine=...)` with an `OpenAIEngine` or `AnthropicEngine` and an agent without `model` still sends the default Gemini model ([#301](https://github.com/GustavoBaranda/chatflow-agent/issues/301)). Pass `model` explicitly.
+- Two `Runner` instances with different agent graphs on one `SQLiteSessionStore` can change each other's active agent ([#320](https://github.com/GustavoBaranda/chatflow-agent/issues/320)). Use one store per `Runner` until the fix is released.
+
 ## [0.5.2] - 2026-12-25
 
 Fixes for the `0.5` Beta. No public name, parameter, or default was removed or renamed. Several failure paths now behave differently: they are listed under "Changed".
@@ -136,7 +179,7 @@ We thank the 2 community contributors whose merged pull requests are included si
 - **`dedup_ttl_hours` is validated on `SessionStore` and `SQLiteSessionStore`** ([#215](https://github.com/GustavoBaranda/chatflow-agent/issues/215)): both constructors raise `ConfigurationError` unless the value is a finite number of hours in the range `(0, 1000000]` and not a bool. The default stays `192`. The stored attribute is the value passed, with no type conversion. `0` and negative values, which used to disable deduplication in `SessionStore` and produce never-expiring rows in `SQLiteSessionStore`, are rejected. Numeric strings such as `"48"` used to work on `SQLiteSessionStore` through SQL interpolation and used to raise `TypeError` on `SessionStore`; both now raise `ConfigurationError`, so an environment variable must be converted with `dedup_ttl_hours=float(os.environ["DEDUP_TTL_HOURS"])`. Values above `1000000` hours are rejected. No schema or data change: existing dedup rows are untouched.
 
 ### Fixed
-- **Accurate `engine` Type Annotation on `Agent`** ([#220](https://github.com/GustavoBaranda/chatflow-agent/issues/220)): `Agent.__init__` and `Agent.engine` are now annotated as `BaseEngine | None` instead of `Any | None`, so static type checkers (`mypy`, `pyright`) catch invalid engines without changing runtime behavior. CI verifies this in `tests/type_checks/agent_engine.py` with `mypy --strict tests/type_checks`.
+- **Accurate `engine` Type Annotation on `Agent`** ([#223](https://github.com/GustavoBaranda/chatflow-agent/pull/223) by [@jamesyshd19-cmyk](https://github.com/jamesyshd19-cmyk), [#220](https://github.com/GustavoBaranda/chatflow-agent/issues/220)): `Agent.__init__` and `Agent.engine` are now annotated as `BaseEngine | None` instead of `Any | None`, so static type checkers (`mypy`, `pyright`) catch invalid engines without changing runtime behavior. CI verifies this in `tests/type_checks/agent_engine.py` with `mypy --strict tests/type_checks`.
   - **Virtual `BaseEngine` subclasses:** an engine registered with `BaseEngine.register()` without inheriting from `BaseEngine` still passes the runtime `isinstance` check and works with `Agent(engine=...)` and `Runner(engine=...)`, but static type checkers such as Mypy reject it as an argument (`arg-type`), because they do not recognize virtual subclasses. Inherit explicitly from `BaseEngine`, or pass `cast(BaseEngine, engine)`.
 - **CLI `/reset` Uses `Runner.reset_session()`** ([#242](https://github.com/GustavoBaranda/chatflow-agent/pull/242) by [@helmipradita](https://github.com/helmipradita), [#240](https://github.com/GustavoBaranda/chatflow-agent/issues/240)): `CLIChannel` now clears the session history through `Runner.reset_session()` instead of calling `clear_history()` on the session directly, so the reset waits for any active turn and residual synchronous tool work on that session and runs while holding the session lock. The session metadata and active agent are kept, the printed message is unchanged, and `/reset` for a session that does not exist creates nothing.
 - **Documented per-attempt engine timeouts** ([#212](https://github.com/GustavoBaranda/chatflow-agent/issues/212)): the English and Spanish READMEs, architecture guides, and troubleshooting guides now state the current contract. `GeminiEngine(timeout_seconds=...)` bounds each HTTP attempt in total. `OpenAIEngine(timeout=...)` and `AnthropicEngine(timeout=...)` bound each connect, read, write, and pool operation, so a trickling response can outlast `timeout`. Read, write, and pool timeouts are not retried; connection errors are. One shared counter allows one initial attempt plus at most `max_retries` retries (default 3). A whole turn's async work is bounded by `Runner.run_async(..., turn_timeout=...)` or `WhatsAppChannel(llm_timeout_seconds=...)`; a synchronous tool that has already started is not stopped. `CLIChannel` does not expose a turn timeout. `TelegramChannel` accepts keyword-only `turn_timeout` in this release (see Added). `WhatsAppChannel` still applies `llm_timeout_seconds` when `turn_timeout` is omitted. An injected `http_client` keeps its own timeout. No runtime behavior change.
@@ -147,6 +190,8 @@ We thank the 2 community contributors whose merged pull requests are included si
 - **A file-backed SQLite turn commits once, at the end:** during a `Runner` turn, `SQLiteSessionContext` keeps messages, `active_agent`, metadata, `clear_history()`, and `max_turns` pruning in memory. `commit_turn()` writes them in one `BEGIN IMMEDIATE` transaction when the turn returns, updating `chatflow_sessions` before changing `chatflow_messages`. A turn that did not call `clear_history()` inserts only its new messages and prunes with `max_turns`, so older rows keep their `id` and `created_at`. A turn that did call `clear_history()` deletes the previous messages and inserts the ones written after the clear. A crash before that commit leaves the previous committed turn, so the next request is not sent a transcript that ends on a bare `user` row, a `model` tool call without its `tool` results, or a `tool` row without the closing `model` reply. `SessionDeletedError`, `OperationalError`, `CancelledError`, and any other `commit_turn()` failure roll the transaction back, restore memory to the checkpoint, and leave the journal inactive. `get()` during the turn still returns that previous commit. Direct `add_message()` / `update_metadata()` / `set_active_agent()` / `clear_history()` outside a turn still commit immediately. No schema change. `SessionStore` is unchanged.
 
 ## [0.4.0] - 2026-11-22
+
+> **Status today:** `0.4.x` is no longer supported. See [Version status](README.md#version-status).
 
 First stable release of the `0.4.x` series, consolidating all changes from `0.4.0rc1`, `0.4.0rc2`, and `0.4.0rc3` together with post-`rc3` synthetic tool-call ID fixes for `OpenAIEngine` and `GeminiEngine`. See the individual release-candidate sections below for full per-PR detail and contributor attributions.
 
@@ -380,7 +425,7 @@ We thank the 26 community contributors whose merged pull requests are part of th
 - **Async vs Sync Tool Execution Clarification and Guard (SEC-09):** Documented that asynchronous tools must always be invoked via `await tool.execute_async(**kwargs)` in asynchronous environments (FastAPI, Runners, Telegram handlers). Calling `tool.execute()` on an async tool from within an active running event loop now immediately raises a clear `ToolExecutionError` explaining why synchronous re-entry of the running event loop is unsupported and directing the caller to `execute_async()` (Issue #13).
 - **Retry and Backoff in AnthropicEngine (SEC-10):** `AnthropicEngine` now includes exponential backoff with jitter and retry handling for transient API errors (HTTP 429, 500, 502, 503, 504, 529 Overloaded, and connection errors `httpx.ConnectError`, `httpx.ConnectTimeout`). Honors the `Retry-After` header when provided (Issue #14).
 
-## [0.3.1] - 2026-09-25
+## [0.3.1] - 2026-09-26
 
 ### Security
 - **WhatsApp Webhook Request Body Size Limit (SEC-01):** Fixed vulnerability where inbound `POST /webhook` requests did not validate the payload size prior to buffering, enabling potential Denial of Service (DoS via Out-of-Memory / OOM). The endpoint now validates the `Content-Length` header before reading the body, enforcing a configurable limit (default: 1 MB via `DEFAULT_MAX_BODY_SIZE`) and rejecting oversized payloads with HTTP 413, missing headers with HTTP 411, and malformed headers with HTTP 400.
@@ -416,11 +461,70 @@ If you are upgrading from v0.2.0:
 2. **Update Webhook Payload Parsing:** If any internal client monitored the POST `/webhook` response body, update it to expect `{"status": "success", "messages_queued": N}` instead of the synchronous `reply` field.
 3. **Reduce `max_turns` Setting:** If your configuration previously used inflated `max_turns` values to account for individual messages (e.g. `max_turns=40` which held ~10 real turns), reduce it to the number of full turns you actually want to retain (e.g., lower to `max_turns=10`). Keeping the old number will retain roughly 4x more context than before.
 
+## [0.2.0] - 2026-09-21
+
+### Added
+- **SQLite persistence (`SQLiteSessionStore`):** conversations and the active agent survive a restart.
+- **Sliding-window history pruning.**
+- **Channel examples** for WhatsApp, Telegram, webhooks, and local Gemma.
+
+## [0.1.1] - 2026-09-19
+
+### Changed
+- Added the repository URLs and updated the author metadata on PyPI, and added the PyPI badge to the README.
+
+## [0.1.0] - 2026-09-19
+
+Initial release: multi-agent orchestration with handoffs; engines for Gemini, Gemma (Ollama), Grok, OpenAI, and Claude; and channels for WhatsApp, Telegram, and the CLI.
+
 ---
 
 ## Español
 
 ## [Unreleased]
+
+## [0.5.3] - 2026-12-29
+
+Correcciones para la Beta `0.5`. No se agregó, eliminó ni renombró ningún nombre, parámetro o valor por defecto público. `Runner.run()` ahora puede tardar más en retornar: consulta "Cambiado".
+
+### Cambiado
+
+- **`Runner.run()` completa los turnos encolados con `spawn_turn()`** ([#343](https://github.com/GustavoBaranda/chatflow-agent/issues/343)). `run()` cierra su bucle de eventos al retornar, y cancelaba esos turnos sin avisar. Ahora los espera, incluidos los que encola otro turno de seguimiento, y sigue devolviendo la respuesta del primer turno. `turn_timeout`, si se define, también limita esa espera en su conjunto; sin él, los turnos que no dejan de encolar otros mantienen a `run()` en espera. Si el primer turno falla, la espera vence o se interrumpe `run()`, los turnos sin terminar se cancelan y se revierten, y un único `WARNING` los cuenta por motivo, sin IDs de sesión. `run_async()` no cambia.
+
+### Corregido
+
+- **El modelo puede llamar a herramientas con parámetros solo posicionales** ([#346](https://github.com/GustavoBaranda/chatflow-agent/issues/346)). Una herramienta como `def lookup(city, /)` fallaba siempre, porque los argumentos se pasaban por nombre. Los parámetros solo posicionales ahora se pasan por posición, en herramientas síncronas y asíncronas. Los wrappers que usan `functools.wraps` siguen recibiendo los argumentos de la forma en que los aceptan.
+- **Cualquier fallo al codificar el resultado de una herramienta se convierte en un error de herramienta** ([#345](https://github.com/GustavoBaranda/chatflow-agent/issues/345)). `0.5.2` cubría las referencias circulares y las claves que no son cadenas; un `__str__` defectuoso, un serializador que falla o el límite de recursión todavía hacían fallar todo el turno después de ejecutada la herramienta. Ahora el turno continúa con un `ToolResult` de error, y el resultado original no se registra ni se envía al modelo.
+- **Un commit fallido de SQLite restaura la sesión una sola vez** ([#342](https://github.com/GustavoBaranda/chatflow-agent/issues/342)). La segunda restauración reescribía las filas de la sesión y podía borrar mensajes escritos por otro contexto.
+
+### Seguridad
+
+- **Los webhooks de WhatsApp se rechazan cuando `app_secret` queda vacío después de crear el canal** ([#344](https://github.com/GustavoBaranda/chatflow-agent/issues/344)). Con `verify_signature=True`, vaciar `app_secret` en un canal existente omitía la verificación de la firma y aceptaba solicitudes sin firmar. Ahora reciben HTTP 403.
+- **Los logs de WhatsApp ya no contienen IDs de mensaje sin procesar** ([#341](https://github.com/GustavoBaranda/chatflow-agent/issues/341)). Un `wamid` puede revelar el número del remitente. Los logs ahora muestran una referencia SHA-256 corta, la misma para un duplicado y para un error en segundo plano, así que los registros se pueden seguir relacionando. Los errores de envío también enmascaran al destinatario. La tienda de sesiones y los metadatos del turno conservan el ID original.
+
+### Documentación
+
+- **El README y la guía de solución de problemas apuntan primero a la guía de migración a 0.5** ([#360](https://github.com/GustavoBaranda/chatflow-agent/pull/360)). La guía de 0.4 se mantiene para actualizar desde `0.3.x`.
+- **El README, la guía de contribución y la página "New issue" enlazan a GitHub Discussions** ([#349](https://github.com/GustavoBaranda/chatflow-agent/pull/349)).
+
+### Pruebas
+
+- **Se cubren las llamadas a una herramienta que el agente activo no tiene**, antes y después de un handoff ([#347](https://github.com/GustavoBaranda/chatflow-agent/issues/347)).
+- **Dos pruebas del ciclo de vida de Gemini ahora también se ejecutan en Windows** ([#357](https://github.com/GustavoBaranda/chatflow-agent/pull/357)).
+
+### Colaboradores
+
+Agradecemos a las 4 personas de la comunidad cuyos pull requests fusionados se incluyen desde `0.5.2`. Cada pull request fue revisado y fusionado por el mantenedor del repositorio [@GustavoBaranda](https://github.com/GustavoBaranda).
+
+- [@alarape64](https://github.com/alarape64) — [#350](https://github.com/GustavoBaranda/chatflow-agent/pull/350): Hizo que el modelo pueda llamar a herramientas con parámetros solo posicionales.
+- [@DX39062](https://github.com/DX39062) — [#351](https://github.com/GustavoBaranda/chatflow-agent/pull/351), [#352](https://github.com/GustavoBaranda/chatflow-agent/pull/352): Convirtió todo fallo al codificar un resultado en un error de herramienta e hizo que un commit fallido de SQLite restaure la sesión una sola vez.
+- [@helmipradita](https://github.com/helmipradita) — [#353](https://github.com/GustavoBaranda/chatflow-agent/pull/353): Hizo que se rechacen los webhooks de WhatsApp sin firmar cuando `app_secret` se vacía después de crear el canal.
+- [@loaff123](https://github.com/loaff123) — [#354](https://github.com/GustavoBaranda/chatflow-agent/pull/354), [#356](https://github.com/GustavoBaranda/chatflow-agent/pull/356): Cubrió las llamadas a herramientas desconocidas y quitó los IDs de mensaje y los números de teléfono sin procesar de los logs de WhatsApp.
+
+### Problemas conocidos
+
+- `Agent(engine=OpenAIEngine(...))` o `Runner(engine=...)` con un `OpenAIEngine` o `AnthropicEngine` y un agente sin `model` siguen enviando el modelo de Gemini por defecto ([#301](https://github.com/GustavoBaranda/chatflow-agent/issues/301)). Pasa `model` de forma explícita.
+- Dos instancias de `Runner` con grafos de agentes distintos sobre un mismo `SQLiteSessionStore` pueden cambiar el agente activo de la otra ([#320](https://github.com/GustavoBaranda/chatflow-agent/issues/320)). Usa una tienda por `Runner` hasta que se publique la corrección.
 
 ## [0.5.2] - 2026-12-25
 
@@ -542,8 +646,8 @@ Agradecemos a los 2 colaboradores de la comunidad cuyos pull requests fusionados
 - **`dedup_ttl_hours` se valida en `SessionStore` y `SQLiteSessionStore`** ([#215](https://github.com/GustavoBaranda/chatflow-agent/issues/215)): ambos constructores lanzan `ConfigurationError` salvo que el valor sea un número finito de horas en el rango `(0, 1000000]` y no sea un bool. El valor por defecto sigue siendo `192`. El atributo guardado es el valor pasado, sin conversión de tipo. `0` y los negativos, que antes desactivaban la deduplicación en `SessionStore` y dejaban filas que no expiraban en `SQLiteSessionStore`, se rechazan. Cadenas numéricas como `"48"` antes funcionaban en `SQLiteSessionStore` por interpolación SQL y lanzaban `TypeError` en `SessionStore`; ahora ambas lanzan `ConfigurationError`, así que una variable de entorno hay que convertirla con `dedup_ttl_hours=float(os.environ["DEDUP_TTL_HOURS"])`. Los valores por encima de `1000000` horas se rechazan. No hay cambio de esquema ni de datos: las filas de dedup existentes no se tocan.
 
 ### Corregido
-- **Anotación de tipo precisa de `engine` en `Agent`** ([#220](https://github.com/GustavoBaranda/chatflow-agent/issues/220)): `Agent.__init__` y `Agent.engine` ahora se anotan como `BaseEngine | None` en lugar de `Any | None`, de modo que los verificadores de tipos estáticos (`mypy`, `pyright`) detectan motores inválidos sin cambiar el comportamiento en tiempo de ejecución. CI lo verifica en `tests/type_checks/agent_engine.py` con `mypy --strict tests/type_checks`.
-  - **Subclases virtuales de `BaseEngine`:** un motor registrado con `BaseEngine.register()` sin heredar de `BaseEngine` sigue superando la comprobación `isinstance` en tiempo de ejecución y funciona con `Agent(engine=...)` y `Runner(engine=...)`, pero los verificadores de tipos estáticos como Mypy lo rechazan como argumento (`arg-type`), porque no reconocen las subclases virtuales. Heredá explícitamente de `BaseEngine` o pasá `cast(BaseEngine, engine)`.
+- **Anotación de tipo precisa de `engine` en `Agent`** ([#223](https://github.com/GustavoBaranda/chatflow-agent/pull/223) por [@jamesyshd19-cmyk](https://github.com/jamesyshd19-cmyk), [#220](https://github.com/GustavoBaranda/chatflow-agent/issues/220)): `Agent.__init__` y `Agent.engine` ahora se anotan como `BaseEngine | None` en lugar de `Any | None`, de modo que los verificadores de tipos estáticos (`mypy`, `pyright`) detectan motores inválidos sin cambiar el comportamiento en tiempo de ejecución. CI lo verifica en `tests/type_checks/agent_engine.py` con `mypy --strict tests/type_checks`.
+  - **Subclases virtuales de `BaseEngine`:** un motor registrado con `BaseEngine.register()` sin heredar de `BaseEngine` sigue superando la comprobación `isinstance` en tiempo de ejecución y funciona con `Agent(engine=...)` y `Runner(engine=...)`, pero los verificadores de tipos estáticos como Mypy lo rechazan como argumento (`arg-type`), porque no reconocen las subclases virtuales. Hereda explícitamente de `BaseEngine` o pasa `cast(BaseEngine, engine)`.
 - **`/reset` del CLI usa `Runner.reset_session()`** ([#242](https://github.com/GustavoBaranda/chatflow-agent/pull/242) por [@helmipradita](https://github.com/helmipradita), [#240](https://github.com/GustavoBaranda/chatflow-agent/issues/240)): `CLIChannel` ahora borra el historial de la sesión mediante `Runner.reset_session()` en lugar de llamar directamente a `clear_history()` sobre la sesión, de modo que el reinicio espera a que terminen el turno activo y el trabajo residual de tools síncronos de esa sesión, y se ejecuta con el lock de la sesión tomado. Se conservan los metadatos y el agente activo de la sesión, el mensaje mostrado no cambia y un `/reset` sobre una sesión inexistente no crea nada.
 - **Timeouts por intento de los motores, documentados** ([#212](https://github.com/GustavoBaranda/chatflow-agent/issues/212)): los README, las guías de arquitectura y las guías de solución de problemas, en inglés y en castellano, ahora describen el contrato actual. `GeminiEngine(timeout_seconds=...)` acota cada intento HTTP en total. `OpenAIEngine(timeout=...)` y `AnthropicEngine(timeout=...)` acotan cada operación de connect, read, write y pool, así que una respuesta que llega de a poco puede superar `timeout`. Los timeouts de lectura, escritura y pool no se reintentan; los errores de conexión sí. Un contador compartido permite un intento inicial más como máximo `max_retries` reintentos (3 por defecto). El trabajo asíncrono de un turno se acota con `Runner.run_async(..., turn_timeout=...)` o con `WhatsAppChannel(llm_timeout_seconds=...)`; una tool síncrona que ya empezó no se detiene. `CLIChannel` no expone un timeout de turno. `TelegramChannel` acepta `turn_timeout` solo por palabra clave en esta versión (ver Agregado). `WhatsAppChannel` sigue aplicando `llm_timeout_seconds` cuando se omite `turn_timeout`. Un `http_client` inyectado conserva su propio timeout. No hay cambio de comportamiento en tiempo de ejecución.
 - **Retención de la metadata inicial tras un primer turno inconcluso, documentada** ([#217](https://github.com/GustavoBaranda/chatflow-agent/issues/217)): las guías de arquitectura en inglés y en castellano ahora describen el contrato actual de rollback. `get_or_create()` guarda la metadata de una sesión nueva antes del checkpoint del turno, así que un primer turno que falla, se cancela o supera `turn_timeout` deja esa metadata, el agente inicial y un historial vacío. La metadata fusionada solo después del checkpoint, incluida la de un turno posterior y los `context_updates` de un handoff, se revierte. La metadata de canal de `WhatsAppChannel` y `TelegramChannel` permanece entonces en una sesión cuyo primer turno no terminó, también en un `SQLiteSessionStore` en archivo después de cerrarlo y reabrirlo. `store.delete(session_id)` elimina esa sesión. No hay cambio de comportamiento en tiempo de ejecución.
@@ -554,7 +658,9 @@ Agradecemos a los 2 colaboradores de la comunidad cuyos pull requests fusionados
 
 ## [0.4.0] - 2026-11-22
 
-Primera versión estable de la serie `0.4.x`, que consolida todos los cambios de `0.4.0rc1`, `0.4.0rc2` y `0.4.0rc3` junto con las correcciones posteriores contra colisiones de IDs sintéticos de tool calls en `OpenAIEngine` y `GeminiEngine`. Consultá las secciones individuales de las versiones preliminares más abajo para el detalle por PR y las atribuciones de colaboradores.
+> **Estado actual:** `0.4.x` ya no tiene soporte. Consulta [Estado de las versiones](README.es.md#estado-de-las-versiones).
+
+Primera versión estable de la serie `0.4.x`, que consolida todos los cambios de `0.4.0rc1`, `0.4.0rc2` y `0.4.0rc3` junto con las correcciones posteriores contra colisiones de IDs sintéticos de tool calls en `OpenAIEngine` y `GeminiEngine`. Consulta las secciones individuales de las versiones preliminares más abajo para el detalle por PR y las atribuciones de colaboradores.
 
 ### Funcionalidades Nuevas y Destacados
 - **Timeouts por turno, turnos diferidos y reset seguro de sesiones:** Se agregaron `Runner.run_async(..., turn_timeout=...)`, `Runner.spawn_turn()` para encolar turnos de seguimiento fuera del candado activo, `Runner.reset_session_async()` / `Runner.reset_session()`, `SessionContext.refresh()` y `/reset` en `CLIChannel`.
@@ -591,15 +697,15 @@ Primera versión estable de la serie `0.4.x`, que consolida todos los cambios de
 - **Endurecimiento de configuración y empaquetado:** Rechazo de booleanos en `turn_timeout`, `queue_timeout_seconds`, `max_turns` y `default_max_turns` ([#224](https://github.com/GustavoBaranda/chatflow-agent/pull/224)), restricción `httpx>=0.27.0,<1.0`, fallback a backoff exponencial ante encabezados `Retry-After` inválidos en todos los motores/canales y detención de fragmentos salientes restantes en WhatsApp ante fallos con protección contra respuestas vacías.
 
 ### Cambios Incompatibles desde `0.3.x`
-Para las instrucciones completas de actualización y ejemplos de código, consultá la [Guía de Migración a 0.4.0](docs/es/MIGRATION_0.4.md). Los cuatro cambios incompatibles confirmados entre `v0.3.4` y `0.4.0` son:
+Para las instrucciones completas de actualización y ejemplos de código, consulta la [Guía de Migración a 0.4.0](docs/es/MIGRATION_0.4.md). Los cuatro cambios incompatibles confirmados entre `v0.3.4` y `0.4.0` son:
 1. **Eliminación de `google-genai` y fin del soporte Vertex AI / ADC:** Las dependencias del núcleo son ahora únicamente `pydantic>=2.6.0` y `httpx>=0.27.0,<1.0`; `GeminiEngine` invoca directamente la API REST de Gemini Developer (`v1beta`) sobre `httpx` y requiere una API key explícita de Gemini en lugar de recurrir a Google Cloud Vertex AI / Application Default Credentials (ADC).
-2. **Eliminación de `GeminiEngine.client`:** Se eliminó el atributo `GeminiEngine.client` (anteriormente un cliente de `google-genai`); en su lugar utilizá `http_client: httpx.AsyncClient | None = None` o un stub de `BaseEngine`.
+2. **Eliminación de `GeminiEngine.client`:** Se eliminó el atributo `GeminiEngine.client` (anteriormente un cliente de `google-genai`); en su lugar utiliza `http_client: httpx.AsyncClient | None = None` o un stub de `BaseEngine`.
 3. **Rechazo de nombres duplicados de `Agent`:** Los grafos multi-agente que registren instancias distintas de `Agent` con el mismo `name` ahora lanzan error en lugar de sobrescribirse silenciosamente.
 4. **Eliminación de `dedup_ttl_hours` en `WhatsAppChannel` y parámetros keyword-only:** Se eliminó el parámetro sin uso `dedup_ttl_hours` de `WhatsAppChannel` (el TTL de deduplicación se configura en el `SessionStore` / `SQLiteSessionStore` adjunto) y `max_body_size`, `enable_docs` y `queue_timeout_seconds` pasaron a ser solo por palabra clave.
 
 ### Cambios de Comportamiento Notables
 - **Validación en tiempo de ejecución de argumentos de tools activada por defecto:** Los argumentos provistos por el modelo se validan y coaccionan con Pydantic (`ToolArgumentValidationError`, subclase de `ToolExecutionError`) antes de ejecutar la herramienta (`validate_args=True` por defecto; desactivable con `validate_args=False`).
-- **Guarda estricta de event loop en `Runner.run()`:** Invocar `Runner.run()` dentro de un event loop ya activo lanza `RuntimeError`; utilizá `await runner.run_async(...)` en contextos asíncronos.
+- **Guarda estricta de event loop en `Runner.run()`:** Invocar `Runner.run()` dentro de un event loop ya activo lanza `RuntimeError`; utiliza `await runner.run_async(...)` en contextos asíncronos.
 
 ### Limitaciones Conocidas
 - **IDs históricos persistidos en SQLite:** Los nuevos IDs sintéticos generados en `0.4.0` son únicos entre turnos, pero las sesiones SQLite creadas antes de `0.4.0` se conservan intactas en disco por compatibilidad hacia atrás. En consecuencia, los IDs sintéticos legados duplicados (`call_0`, `call_{name}_{part_idx}` o `""`) que ya existan en sesiones SQLite históricas todavía pueden propagarse a Anthropic y OpenAI durante handoffs entre proveedores.
@@ -676,11 +782,11 @@ Agradecemos a los 5 colaboradores de la comunidad cuyos pull requests fusionados
 > **¿Actualizando desde 0.3.4?** La mayoría de las aplicaciones no requieren cambios de código. Consulta la **[Guía de Migración](docs/es/MIGRATION_0.4.md)** ([English](docs/MIGRATION_0.4.md)) para comprobar si alguno de los tres cambios incompatibles a continuación te afecta.
 
 ### ⚠ CAMBIOS CON RUPTURA DE COMPATIBILIDAD (BREAKING CHANGES)
-1. **`GeminiEngine` Utiliza la API REST de Gemini vía `httpx`; `google-genai` Eliminado y Vertex AI Ya No Está Soportado** ([#130](https://github.com/GustavoBaranda/chatflow-agent/pull/130) por [@Gokulnaath07](https://github.com/Gokulnaath07), [#116](https://github.com/GustavoBaranda/chatflow-agent/issues/116)): `GeminiEngine` ahora llama a la Gemini Developer API (Google AI Studio) mediante REST con una clave API, y `google-genai` ya no es una dependencia de chatflow-agent (las dependencias centrales del runtime son `pydantic` y `httpx`). Application Default Credentials y las variables `GOOGLE_GENAI_USE_VERTEXAI`, `GOOGLE_CLOUD_PROJECT` y `GOOGLE_CLOUD_LOCATION`, que `google-genai` podía utilizar, son ignoradas; dichas configuraciones ahora fallan con `ProviderError("Gemini API client is not configured. ...")`. Utilizá una clave API de Gemini (`GEMINI_API_KEY`, `GOOGLE_API_KEY` o `api_key=...`), o proporcioná tu propio `BaseEngine` mediante `Runner(engine=...)`.
+1. **`GeminiEngine` Utiliza la API REST de Gemini vía `httpx`; `google-genai` Eliminado y Vertex AI Ya No Está Soportado** ([#130](https://github.com/GustavoBaranda/chatflow-agent/pull/130) por [@Gokulnaath07](https://github.com/Gokulnaath07), [#116](https://github.com/GustavoBaranda/chatflow-agent/issues/116)): `GeminiEngine` ahora llama a la Gemini Developer API (Google AI Studio) mediante REST con una clave API, y `google-genai` ya no es una dependencia de chatflow-agent (las dependencias centrales del runtime son `pydantic` y `httpx`). Application Default Credentials y las variables `GOOGLE_GENAI_USE_VERTEXAI`, `GOOGLE_CLOUD_PROJECT` y `GOOGLE_CLOUD_LOCATION`, que `google-genai` podía utilizar, son ignoradas; dichas configuraciones ahora fallan con `ProviderError("Gemini API client is not configured. ...")`. Utiliza una clave API de Gemini (`GEMINI_API_KEY`, `GOOGLE_API_KEY` o `api_key=...`), o proporciona tu propio `BaseEngine` mediante `Runner(engine=...)`.
 2. **`GeminiEngine.client` Eliminado** ([#130](https://github.com/GustavoBaranda/chatflow-agent/pull/130) por [@Gokulnaath07](https://github.com/Gokulnaath07), [#116](https://github.com/GustavoBaranda/chatflow-agent/issues/116)): el atributo contenía el `google.genai.Client` (o `None` si no podía crearse) y ya no existe. Leerlo levanta `AttributeError`; asignarlo (por ejemplo, un cliente simulado en un test) no genera excepción pero no tiene ningún efecto, enviando las peticiones a la API real. Migración:
-   - **Llamadas directas al SDK** (por ejemplo, listar modelos o subir archivos): instalá `google-genai` por tu cuenta y creá tu propio `genai.Client`.
-   - **Mocking de Gemini en tests o personalización de HTTP** (proxies, TLS, transportes): pasá un `httpx.AsyncClient` con `GeminiEngine(http_client=...)`, por ejemplo `httpx.AsyncClient(transport=httpx.MockTransport(handler))`, y utilizá el motor a través de `Runner(engine=...)` (proporcioná la clave a `GeminiEngine(api_key=...)` o definí `GEMINI_API_KEY`; en tal caso `Runner(api_key=...)` no se utiliza). Las respuestas siguen la API REST de Gemini (`generateContent`), no los objetos del SDK. El cliente pertenece a quien lo invoca: chatflow-agent nunca lo cierra y debe utilizarse en un único bucle de eventos, por lo que no es apto para `Runner.run()` ni `CLIChannel`, que inician un bucle nuevo en cada llamada.
-3. **Se Rechazan Instancias Distintas de `Agent` con el Mismo Nombre** ([#128](https://github.com/GustavoBaranda/chatflow-agent/pull/128) por [@MbappeWU](https://github.com/MbappeWU), coautoría con [@GustavoBaranda](https://github.com/GustavoBaranda), [#123](https://github.com/GustavoBaranda/chatflow-agent/issues/123)): construir un `Runner` cuyo grafo de handoffs contenga dos instancias distintas de `Agent` con el mismo `name` ahora levanta `ValueError`; anteriormente la segunda instancia se ignoraba silenciosamente y sus handoffs se redirigían a la primera. La misma verificación aplica a `add_handoff()` tras la inicialización y a `register_agent()`; un cambio rechazado deja el registro sin alterar. Reutilizar una misma instancia de `Agent` en varias ramas o en ciclos sigue funcionando normalmente. Asigná a cada agente distinto un nombre único.
+   - **Llamadas directas al SDK** (por ejemplo, listar modelos o subir archivos): instala `google-genai` por tu cuenta y crea tu propio `genai.Client`.
+   - **Mocking de Gemini en tests o personalización de HTTP** (proxies, TLS, transportes): pasa un `httpx.AsyncClient` con `GeminiEngine(http_client=...)`, por ejemplo `httpx.AsyncClient(transport=httpx.MockTransport(handler))`, y utiliza el motor a través de `Runner(engine=...)` (proporciona la clave a `GeminiEngine(api_key=...)` o define `GEMINI_API_KEY`; en tal caso `Runner(api_key=...)` no se utiliza). Las respuestas siguen la API REST de Gemini (`generateContent`), no los objetos del SDK. El cliente pertenece a quien lo invoca: chatflow-agent nunca lo cierra y debe utilizarse en un único bucle de eventos, por lo que no es apto para `Runner.run()` ni `CLIChannel`, que inician un bucle nuevo en cada llamada.
+3. **Se Rechazan Instancias Distintas de `Agent` con el Mismo Nombre** ([#128](https://github.com/GustavoBaranda/chatflow-agent/pull/128) por [@MbappeWU](https://github.com/MbappeWU), coautoría con [@GustavoBaranda](https://github.com/GustavoBaranda), [#123](https://github.com/GustavoBaranda/chatflow-agent/issues/123)): construir un `Runner` cuyo grafo de handoffs contenga dos instancias distintas de `Agent` con el mismo `name` ahora levanta `ValueError`; anteriormente la segunda instancia se ignoraba silenciosamente y sus handoffs se redirigían a la primera. La misma verificación aplica a `add_handoff()` tras la inicialización y a `register_agent()`; un cambio rechazado deja el registro sin alterar. Reutilizar una misma instancia de `Agent` en varias ramas o en ciclos sigue funcionando normalmente. Asigna a cada agente distinto un nombre único.
 
 ### Agregado
 - **Pool de Conexiones con `async with runner:`** ([#130](https://github.com/GustavoBaranda/chatflow-agent/pull/130) por [@Gokulnaath07](https://github.com/Gokulnaath07)): dentro del contexto `async with runner:`, las peticiones a Gemini realizadas por el runner en ese bucle de eventos comparten un único cliente `httpx` en pool, cerrado al salir del bloque; fuera de este ámbito, cada intento de petición utiliza su propio cliente, como antes. `Runner.run()`, `TelegramChannel.run()` y la aplicación de `WhatsAppChannel` abren este contexto automáticamente. `GeminiEngine` también acepta `http_client=...` y `api_key_in_query=True`, y respeta `GOOGLE_GEMINI_BASE_URL`.
@@ -698,7 +804,7 @@ Agradecemos a los 5 colaboradores de la comunidad cuyos pull requests fusionados
 ### Modificado
 - **Timeouts de WhatsApp: Espera y Turno se Limitan por Separado** ([#93](https://github.com/GustavoBaranda/chatflow-agent/pull/93) por [@dbdefault](https://github.com/dbdefault), [#91](https://github.com/GustavoBaranda/chatflow-agent/issues/91); [#131](https://github.com/GustavoBaranda/chatflow-agent/pull/131) por [@GustavoBaranda](https://github.com/GustavoBaranda)): el valor por defecto de `llm_timeout_seconds` aumentó de 30 a 120 segundos, y ahora acota únicamente la duración del turno desde que adquiere la sesión; la espera por la sesión está acotada por `queue_timeout_seconds`. Una respuesta puede tardar hasta `queue_timeout_seconds + llm_timeout_seconds` (240 s con los valores por defecto). Un mensaje cuya espera vence recibe `fallback_message` y su turno nunca se ejecuta. Un método `dispatch_async()` personalizado que no invoque `Runner.run_async()` queda acotado por dicha suma más un segundo. `None` e `inf` siguen sin aplicar límite de turno, y valores menores o iguales a cero hacen vencer cada turno de inmediato; `nan` ahora no impone límite (anteriormente causaba vencimientos inmediatos o detenía el bucle en Python 3.13). Valores menores o iguales a cero o `nan` emiten una advertencia en el log.
 - **Logs de Timeout en WhatsApp** ([#131](https://github.com/GustavoBaranda/chatflow-agent/pull/131) por [@GustavoBaranda](https://github.com/GustavoBaranda)): el mensaje único de error `LLM dispatch timed out ...` se reemplaza por `Session busy ...` (límite de cola), `Turn timed out ...` (límite de turno), `Dispatch backstop expired ...` (un `dispatch_async()` que nunca invocó `Runner.run_async()`) y `TimeoutError raised while dispatching ...` (un `TimeoutError` emitido por el proveedor u otro componente). Es necesario actualizar alertas que filtren por el texto previo.
-- **Llamadas a Turnos desde un Turno Activo Levantan Excepción** ([#120](https://github.com/GustavoBaranda/chatflow-agent/pull/120) por [@GustavoBaranda](https://github.com/GustavoBaranda), [#31](https://github.com/GustavoBaranda/chatflow-agent/issues/31)): invocar `Runner.run_async()` o `Runner.run()` para una sesión desde código ejecutado por un turno en curso de esa misma sesión (una herramienta, o cualquier tarea o hilo que inicie: `create_task`, `gather`, `wait_for`, `TaskGroup`, `asyncio.to_thread`) ahora levanta `ReentrantTurnError` inmediatamente. Con anterioridad, dichas llamadas se bloqueaban indefinidamente (almacenamiento en memoria) o se ejecutaban concurrentemente sin serializar junto al turno externo (SQLite). Utilizá `Runner.spawn_turn()` para turnos de seguimiento. Aplica a cualquier implementación de almacenamiento de sesión, incluyendo stores personalizados.
+- **Llamadas a Turnos desde un Turno Activo Levantan Excepción** ([#120](https://github.com/GustavoBaranda/chatflow-agent/pull/120) por [@GustavoBaranda](https://github.com/GustavoBaranda), [#31](https://github.com/GustavoBaranda/chatflow-agent/issues/31)): invocar `Runner.run_async()` o `Runner.run()` para una sesión desde código ejecutado por un turno en curso de esa misma sesión (una herramienta, o cualquier tarea o hilo que inicie: `create_task`, `gather`, `wait_for`, `TaskGroup`, `asyncio.to_thread`) ahora levanta `ReentrantTurnError` inmediatamente. Con anterioridad, dichas llamadas se bloqueaban indefinidamente (almacenamiento en memoria) o se ejecutaban concurrentemente sin serializar junto al turno externo (SQLite). Utiliza `Runner.spawn_turn()` para turnos de seguimiento. Aplica a cualquier implementación de almacenamiento de sesión, incluyendo stores personalizados.
 - **Turnos en SQLite se Procesan Secuencialmente por Orden de Llegada** ([#120](https://github.com/GustavoBaranda/chatflow-agent/pull/120), [#133](https://github.com/GustavoBaranda/chatflow-agent/pull/133) por [@GustavoBaranda](https://github.com/GustavoBaranda)): peticiones concurrentes sobre un mismo `session_id` en SQLite se ejecutan de manera estrictamente secuencial, esperando la solicitud encolada al turno previo. En stores respaldados por archivo, el turno adquiere el candado antes de cargar el estado, garantizando el orden de inicio. Un turno que se encuentra ejecutándose al momento de eliminarse su sesión falla indefectiblemente con `SessionDeletedError`.
 - **Turnos Cancelados Aguardan la Finalización de su Escritura SQLite en Curso** ([#133](https://github.com/GustavoBaranda/chatflow-agent/pull/133) por [@GustavoBaranda](https://github.com/GustavoBaranda)): cancelar un turno o alcanzar su `turn_timeout` mientras una escritura SQLite está en ejecución espera a que dicha operación concluya, luego ejecuta el rollback del turno y recién entonces propaga la excepción; la sesión permanece bloqueada durante dicho intervalo. La detección del timeout ocurre puntualmente, pero su `TimeoutError` (y la respuesta de fallback en WhatsApp) pueden emitirse posteriormente: hasta el lapso de `busy_timeout` de SQLite (10 s; algo mayor en Windows) por escritura pendiente mientras otro proceso retiene la base. Una escritura que no haya iniciado aún es cancelada de inmediato. Si el propio rollback falla, se levanta y registra su error (`Rolling back the failed turn of session ... failed`); el turno nunca se reporta como revertido exitosamente.
 - **Tiempos de Reintento en `GeminiEngine` Acotados por `max_delay`** ([#130](https://github.com/GustavoBaranda/chatflow-agent/pull/130) por [@Gokulnaath07](https://github.com/Gokulnaath07), [#116](https://github.com/GustavoBaranda/chatflow-agent/issues/116)): ante respuestas 429, 500, 502, 503 o 504, el encabezado `Retry-After` (segundos o fecha HTTP en cualquiera de los tres formatos estándar) reemplaza al backoff exponencial, pero la espera nunca excede `max_delay` (10 s por defecto). Valores malformados (por ejemplo `soon`, `-5`, `nan` o fechas inválidas) se ignoran, aplicándose el backoff exponencial habitual.
@@ -786,7 +892,7 @@ Agradecemos a los 26 colaboradores de la comunidad cuyos pull requests fusionado
 - **Clarificación y Validación de Ejecución de Tools Asíncronas vs Síncronas (SEC-09):** Se documentó que las herramientas asíncronas deben invocarse siempre mediante `await tool.execute_async(**kwargs)` en entornos asíncronos (FastAPI, Runners, handlers de Telegram). Ejecutar `tool.execute()` sobre una herramienta asíncrona dentro de un bucle de eventos activo ahora levanta inmediatamente un `ToolExecutionError` claro explicando que la reentrada síncrona al bucle de eventos no está soportada e indicando el uso de `execute_async()` (Issue #13).
 - **Reintentos y Backoff Exponencial en AnthropicEngine (SEC-10):** `AnthropicEngine` ahora incluye reintentos automáticos con backoff exponencial y jitter ante errores transitorios de la API (HTTP 429, 500, 502, 503, 504, 529 Sobrecargado, y errores de conexión `httpx.ConnectError`, `httpx.ConnectTimeout`). Respeta la cabecera `Retry-After` cuando está presente (Issue #14).
 
-## [0.3.1] - 2026-09-25
+## [0.3.1] - 2026-09-26
 
 ### Seguridad
 - **Límite de Tamaño en Request Body del Webhook de WhatsApp (SEC-01):** Se corrigió una vulnerabilidad donde las peticiones entrantes `POST /webhook` no validaban el tamaño del payload antes de cargarlo en memoria, permitiendo ataques de Denegación de Servicio por agotamiento de memoria (DoS / OOM). Ahora se valida el encabezado `Content-Length` antes de leer el cuerpo, aplicando un límite configurable (por defecto 1 MB mediante `DEFAULT_MAX_BODY_SIZE`) y rechazando payloads excesivos con HTTP 413, encabezados ausentes con HTTP 411 y encabezados malformados con HTTP 400.
@@ -818,11 +924,28 @@ Agradecemos a los 26 colaboradores de la comunidad cuyos pull requests fusionado
 
 ### Guía de Migración
 Si ya instalaste o integraste la versión v0.2.0:
-1. **Configurá `WHATSAPP_APP_SECRET`:** Agregá tu App Secret de Meta a las variables de entorno y pasalo a `WhatsAppChannel(..., app_secret=os.environ["WHATSAPP_APP_SECRET"])`. Si estás testeando localmente sin firma, pasá explícitamente `verify_signature=False`.
-2. **Actualizá el parseo de respuesta del Webhook:** Si tenías clientes o scripts esperando el campo sincrónico `reply` en el JSON de respuesta de POST `/webhook`, actualizalos para esperar `{"status": "success", "messages_queued": N}`.
-3. **Reducí el valor de `max_turns`:** Si tu configuración anterior inflaba `max_turns` para contar mensajes sueltos (por ejemplo, `max_turns=40` para retener unos ~10 turnos reales), reducilo al número real de turnos deseados (por ejemplo, bajalo a `max_turns=10`). Mantener el número anterior retendrá aproximadamente 4 veces más contexto que antes.
+1. **Configura `WHATSAPP_APP_SECRET`:** Agrega tu App Secret de Meta a las variables de entorno y pásalo a `WhatsAppChannel(..., app_secret=os.environ["WHATSAPP_APP_SECRET"])`. Si estás testeando localmente sin firma, pasa explícitamente `verify_signature=False`.
+2. **Actualiza el parseo de respuesta del Webhook:** Si tenías clientes o scripts esperando el campo sincrónico `reply` en el JSON de respuesta de POST `/webhook`, actualízalos para esperar `{"status": "success", "messages_queued": N}`.
+3. **Reduce el valor de `max_turns`:** Si tu configuración anterior inflaba `max_turns` para contar mensajes sueltos (por ejemplo, `max_turns=40` para retener unos ~10 turnos reales), redúcelo al número real de turnos deseados (por ejemplo, bájalo a `max_turns=10`). Mantener el número anterior retendrá aproximadamente 4 veces más contexto que antes.
 
-[Unreleased]: https://github.com/GustavoBaranda/chatflow-agent/compare/v0.5.2...HEAD
+## [0.2.0] - 2026-09-21
+
+### Agregado
+- **Persistencia en SQLite (`SQLiteSessionStore`):** las conversaciones y el agente activo se conservan después de un reinicio.
+- **Recorte del historial con ventana deslizante.**
+- **Ejemplos de canales** para WhatsApp, Telegram, webhooks y Gemma local.
+
+## [0.1.1] - 2026-09-19
+
+### Cambiado
+- Se agregaron las URLs del repositorio, se actualizaron los datos del autor en PyPI y se sumó la insignia de PyPI al README.
+
+## [0.1.0] - 2026-09-19
+
+Versión inicial: orquestación multi-agente con handoffs; motores para Gemini, Gemma (Ollama), Grok, OpenAI y Claude; y canales para WhatsApp, Telegram y la CLI.
+
+[Unreleased]: https://github.com/GustavoBaranda/chatflow-agent/compare/v0.5.3...HEAD
+[0.5.3]: https://github.com/GustavoBaranda/chatflow-agent/compare/v0.5.2...v0.5.3
 [0.5.2]: https://github.com/GustavoBaranda/chatflow-agent/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/GustavoBaranda/chatflow-agent/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/GustavoBaranda/chatflow-agent/compare/v0.4.1...v0.5.0
@@ -836,3 +959,6 @@ Si ya instalaste o integraste la versión v0.2.0:
 [0.3.2]: https://github.com/GustavoBaranda/chatflow-agent/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/GustavoBaranda/chatflow-agent/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/GustavoBaranda/chatflow-agent/compare/v0.2.0...v0.3.0
+[0.2.0]: https://github.com/GustavoBaranda/chatflow-agent/compare/v0.1.1...v0.2.0
+[0.1.1]: https://github.com/GustavoBaranda/chatflow-agent/compare/v0.1.0...v0.1.1
+[0.1.0]: https://github.com/GustavoBaranda/chatflow-agent/releases/tag/v0.1.0
