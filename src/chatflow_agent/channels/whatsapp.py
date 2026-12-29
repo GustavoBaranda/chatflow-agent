@@ -148,6 +148,13 @@ class WhatsAppChannel(BaseChannel):
     before its reply is sent. Webhook HTTP acknowledgement remains immediate and is
     separate from both limits.
 
+    When one webhook delivery carries messages from several senders,
+    ``max_concurrent_senders`` (default 10, keyword-only) bounds how many of them are
+    processed at the same time. Messages from one sender run one at a time, in the order
+    received. The limit applies to each delivery, not to the whole channel, and neither
+    timeout runs while a message waits for its sender's place. ``1`` processes one sender
+    after another.
+
     ``queue_timeout_seconds`` must be a positive finite number. ``llm_timeout_seconds``
     accepts the values it accepted before: ``None`` or ``inf`` set no turn limit, and
     zero or negative values make every turn time out. ``nan`` sets no limit (it used to
@@ -157,9 +164,10 @@ class WhatsAppChannel(BaseChannel):
     Outbound and payload settings are validated at construction. Invalid values raise
     ``ConfigurationError`` (a ``ValueError``): ``max_outbound_retries`` must be an integer
     from 0 to 10, ``outbound_base_delay`` and ``outbound_max_delay`` must be finite real
-    numbers of seconds greater than or equal to zero, and ``max_body_size`` must be a
-    positive integer number of bytes. Booleans are rejected for all four settings. The
-    maximum delay remains a cap and may therefore be lower than the base delay.
+    numbers of seconds greater than or equal to zero, ``max_body_size`` must be a
+    positive integer number of bytes, and ``max_concurrent_senders`` must be an integer
+    greater than or equal to 1. Booleans are rejected for all five settings. The maximum
+    delay remains a cap and may therefore be lower than the base delay.
 
     Message-id deduplication TTL is configured on ``SessionStore`` /
     ``SQLiteSessionStore`` (``dedup_ttl_hours``), not on this channel.
@@ -192,6 +200,7 @@ class WhatsAppChannel(BaseChannel):
         max_body_size: int = DEFAULT_MAX_BODY_SIZE,
         enable_docs: bool = False,
         queue_timeout_seconds: float = 120.0,
+        max_concurrent_senders: int = 10,
     ) -> None:
         super().__init__()
         if isinstance(queue_timeout_seconds, bool) or not (
@@ -209,6 +218,9 @@ class WhatsAppChannel(BaseChannel):
         _validate_delay_setting("outbound_base_delay", outbound_base_delay)
         _validate_delay_setting("outbound_max_delay", outbound_max_delay)
         _validate_int_setting("max_body_size", max_body_size, minimum=1, maximum=None)
+        _validate_int_setting(
+            "max_concurrent_senders", max_concurrent_senders, minimum=1, maximum=None
+        )
         # llm_timeout_seconds is not validated, to keep accepting what it accepted before.
         if llm_timeout_seconds is not None and (
             math.isnan(llm_timeout_seconds) or llm_timeout_seconds <= 0
@@ -253,6 +265,7 @@ class WhatsAppChannel(BaseChannel):
         self.on_24h_window_expired = on_24h_window_expired
         self.max_body_size = max_body_size
         self.enable_docs = enable_docs
+        self.max_concurrent_senders = max_concurrent_senders
 
         # Verify optional dependencies
         try:
@@ -434,6 +447,8 @@ class WhatsAppChannel(BaseChannel):
             runner = self.runner
             queued_count = 0
             first_sender = extracted_messages[0][1]
+            # Accepted messages by sender, both in arrival order.
+            accepted: dict[str, list[tuple[str, str | None]]] = {}
 
             for wamid, sender_phone, user_text in extracted_messages:
                 # BUS-01/ARCH-01: Record wamid atomically BEFORE enqueuing background task.
@@ -480,12 +495,12 @@ class WhatsAppChannel(BaseChannel):
                         continue
 
                 queued_count += 1
-                background_tasks.add_task(
-                    self._process_message_background,
-                    wamid=wamid,
-                    sender_phone=sender_phone,
-                    user_text=user_text,
-                )
+                if not accepted:
+                    # One task for the whole delivery, added with its first message so that a
+                    # later dedup failure still runs what was accepted. It starts after the
+                    # response, when ``accepted`` is complete.
+                    background_tasks.add_task(self._process_delivery_background, accepted=accepted)
+                accepted.setdefault(sender_phone, []).append((wamid, user_text))
 
             return JSONResponse(
                 content={
@@ -580,6 +595,31 @@ class WhatsAppChannel(BaseChannel):
                 results.append((str(wamid), str(sender), str(body) if body else None))
 
         return results
+
+    async def _process_delivery_background(
+        self, accepted: dict[str, list[tuple[str, str | None]]]
+    ) -> None:
+        """Process one delivery: senders concurrently, each sender's messages in order."""
+        slots = asyncio.Semaphore(self.max_concurrent_senders)
+
+        async def process_sender(sender_phone: str, messages: list[tuple[str, str | None]]) -> None:
+            async with slots:
+                for wamid, user_text in messages:
+                    await self._process_message_background(
+                        wamid=wamid, sender_phone=sender_phone, user_text=user_text
+                    )
+
+        # Awaited here, so the server's graceful shutdown still waits for every sender and
+        # cancelling this task cancels them all. return_exceptions keeps one sender's
+        # cancellation (the only thing _process_message_background lets out) from ending
+        # the wait for the others.
+        results = await asyncio.gather(
+            *(process_sender(phone, messages) for phone, messages in accepted.items()),
+            return_exceptions=True,
+        )
+        for result in results:
+            if isinstance(result, BaseException):
+                raise result
 
     async def _process_message_background(
         self, wamid: str, sender_phone: str, user_text: str | None
