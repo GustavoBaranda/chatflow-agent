@@ -469,9 +469,9 @@ load_dotenv()
 | **vLLM / Local Server** | `OpenAIEngine` | *None on `localhost`* | `base_url="http://localhost:8000/v1"`, `model="..."` |
 
 > [!NOTE]
-> **Tools with reasoning models.** According to each provider's documentation, the models in the table above are the ones recommended for tool calls, including handoffs. Two current limitations affect models that reason by default:
+> **Tools with reasoning models.** According to each provider's documentation, the models in the table above are the ones recommended for tool calls, including handoffs.
 > * `OpenAIEngine` uses Chat Completions and cannot send `reasoning_effort` yet. GPT-5.6 and GPT-6 models reason by default, and Chat Completions rejects their tools unless `reasoning_effort="none"` ([#302](https://github.com/GustavoBaranda/chatflow-agent/issues/302)). According to OpenAI's documentation, `gpt-5.4-mini` does not reason by default.
-> * `AnthropicEngine` does not keep Claude's thinking blocks between tool calls ([#303](https://github.com/GustavoBaranda/chatflow-agent/issues/303)). With models that think by default, such as Claude Sonnet 5.5 and 5.6, the reasoning is lost between calls, and the API can answer HTTP 400. According to Anthropic's documentation, `claude-sonnet-4-6` runs without thinking unless a request enables it.
+> * `AnthropicEngine` preserves Claude's `thinking` and `redacted_thinking` blocks within the current turn when `model`, `system`, and `tools` match ([#303](https://github.com/GustavoBaranda/chatflow-agent/issues/303)); on earlier turns or when those fields change, it omits the blocks (which causes silent loss of reasoning rather than HTTP 400). `max_tokens` defaults to `4096` and thinking tokens count against it, so thinking models may need a higher `max_tokens` value; responses that hit `max_tokens` with only thinking content raise `ProviderError`. `anthropic_version` remains `"2023-06-01"` for compatibility. According to Anthropic's documentation, `claude-sonnet-4-6` runs without thinking unless a request enables it.
 >
 > Recommended today for tools, according to each provider's documentation: `gemini-3.5-flash-lite`, `gpt-5.4-mini`, `claude-sonnet-4-6`, and `grok-4.7`.
 

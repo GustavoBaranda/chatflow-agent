@@ -1,6 +1,9 @@
 """Anthropic Claude engine for chatflow-agent."""
 
 import asyncio
+import copy
+import hashlib
+import json
 import logging
 import math
 import random
@@ -63,9 +66,60 @@ _DISCARDED_STOP_REASONS = frozenset({"refusal", "schema_enforcement_failed"})
 _REFUSAL_CATEGORY = re.compile(r"[a-z0-9_]{1,40}")
 
 
+# Content block types that must be preserved verbatim for Anthropic tool loops (#303).
+_THINKING_BLOCK_TYPES = frozenset({"thinking", "redacted_thinking"})
+
+
 def _tool_use_id(call_id: str) -> str:
     """The history's tool-call ID, unless Anthropic would reject it (e.g. one from another provider)."""
     return call_id if _TOOL_USE_ID.fullmatch(call_id) else replacement_tool_call_id(call_id)
+
+
+def _request_fingerprint(
+    *,
+    model: str,
+    system: str | None,
+    tools: list[dict[str, Any]] | None,
+) -> str:
+    """Digest of the request prefix fields that thinking blocks are bound to."""
+    canonical = json.dumps(
+        {"model": model, "system": system, "tools": tools},
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _usable_anthropic_blocks(
+    msg: Message,
+    *,
+    fingerprint: str,
+) -> list[dict[str, Any]] | None:
+    """Return a deep copy of stored Anthropic content blocks if valid and matching."""
+    data = msg.provider_content
+    if not isinstance(data, dict):
+        return None
+    if data.get("provider") != "anthropic":
+        return None
+    if data.get("fingerprint") != fingerprint:
+        return None
+    blocks = data.get("blocks")
+    if not isinstance(blocks, list) or not blocks:
+        return None
+    block_ids: list[str] = []
+    for block in blocks:
+        if not isinstance(block, dict) or not isinstance(block.get("type"), str):
+            return None
+        if block["type"] == "tool_use":
+            tool_id = block.get("id")
+            if not isinstance(tool_id, str) or not _TOOL_USE_ID.fullmatch(tool_id):
+                return None
+            block_ids.append(tool_id)
+    expected_ids = [_tool_use_id(call.id) for call in (msg.tool_calls or [])]
+    if block_ids != expected_ids:
+        return None
+    return copy.deepcopy(blocks)
 
 
 class AnthropicEngine(BaseEngine):
@@ -119,15 +173,39 @@ class AnthropicEngine(BaseEngine):
         """Remove API key and embedded URL credentials from diagnostic text."""
         return _redact_secrets(text, self._secrets())
 
-    def _format_history(self, history: list[Message]) -> list[dict[str, Any]]:
-        """Convert chatflow history into Anthropic Messages format."""
-        messages: list[dict[str, Any]] = []
+    def _format_history(
+        self,
+        history: list[Message],
+        *,
+        fingerprint: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """Convert chatflow history into Anthropic Messages format.
 
-        for msg in history:
+        When ``fingerprint`` is provided, assistant messages in the current turn (after the
+        last user message) keep their stored Anthropic content blocks verbatim if their
+        fingerprint matches.
+        """
+        messages: list[dict[str, Any]] = []
+        turn_start = (
+            max((i for i, m in enumerate(history) if m.role == Role.USER), default=-1)
+            if fingerprint is not None
+            else len(history)
+        )
+
+        for index, msg in enumerate(history):
             if msg.role == Role.USER and msg.content:
                 messages.append({"role": "user", "content": msg.content})
 
             elif msg.role == Role.MODEL:
+                usable_blocks = (
+                    _usable_anthropic_blocks(msg, fingerprint=fingerprint)
+                    if fingerprint is not None and index > turn_start
+                    else None
+                )
+                if usable_blocks is not None:
+                    messages.append({"role": "assistant", "content": usable_blocks})
+                    continue
+
                 content_blocks: list[dict[str, Any]] = []
                 if msg.content:
                     content_blocks.append({"type": "text", "text": msg.content})
@@ -174,8 +252,22 @@ class AnthropicEngine(BaseEngine):
                 "Anthropic API key is not configured. Set ANTHROPIC_API_KEY environment variable."
             )
 
-        messages = self._format_history(history)
         all_tools = agent.get_all_tools()
+        system = system_prompt(agent.get_instructions(), history)
+        anthropic_tools = [
+            {
+                "name": t.name,
+                "description": t.description,
+                "input_schema": _lowercase_schema_types(t.to_openai_parameters()),
+            }
+            for t in all_tools
+        ]
+        fingerprint = _request_fingerprint(
+            model=agent.model,
+            system=system,
+            tools=anthropic_tools or None,
+        )
+        messages = self._format_history(history, fingerprint=fingerprint)
 
         payload: dict[str, Any] = {
             "model": agent.model,
@@ -183,20 +275,10 @@ class AnthropicEngine(BaseEngine):
             "messages": messages,
         }
 
-        system = system_prompt(agent.get_instructions(), history)
         if system:
             payload["system"] = system
 
-        if all_tools:
-            anthropic_tools = []
-            for t in all_tools:
-                anthropic_tools.append(
-                    {
-                        "name": t.name,
-                        "description": t.description,
-                        "input_schema": _lowercase_schema_types(t.to_openai_parameters()),
-                    }
-                )
+        if anthropic_tools:
             payload["tools"] = anthropic_tools
 
         headers = {
@@ -366,6 +448,7 @@ class AnthropicEngine(BaseEngine):
 
         text_chunks: list[str] = []
         extracted_calls: list[ToolCall] = []
+        has_thinking = False
 
         for block in content:
             if not isinstance(block, dict):
@@ -373,7 +456,9 @@ class AnthropicEngine(BaseEngine):
                     "Anthropic returned a malformed response: a content block is not an object"
                 )
             b_type = block.get("type")
-            if b_type == "text":
+            if b_type in _THINKING_BLOCK_TYPES:
+                has_thinking = True
+            elif b_type == "text":
                 text = block.get("text", "")
                 if not isinstance(text, str):
                     raise ProviderError(
@@ -403,11 +488,20 @@ class AnthropicEngine(BaseEngine):
             stop_reason, data, has_text=any(text_chunks), has_tool_calls=bool(extracted_calls)
         )
 
+        provider_content: dict[str, Any] | None = None
+        if has_thinking:
+            provider_content = {
+                "provider": "anthropic",
+                "fingerprint": fingerprint,
+                "blocks": copy.deepcopy(content),
+            }
+
         return EngineTurnResult(
             text="".join(text_chunks) if text_chunks else None,
             tool_calls=extracted_calls,
             raw_response=data,
             usage=_extract_usage(data),
+            provider_content=provider_content,
         )
 
     def _check_stop_reason(

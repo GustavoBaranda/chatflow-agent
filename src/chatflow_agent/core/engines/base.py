@@ -1,5 +1,6 @@
 """Base engine interfaces and standardized turn result for chatflow-agent."""
 
+import copy
 import hashlib
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
@@ -96,11 +97,15 @@ class EngineTurnResult:
         raw_response: Any | None = None,
         *,
         usage: TurnUsage | None = None,
+        provider_content: dict[str, Any] | None = None,
     ) -> None:
         self.text = text
         self.tool_calls = tool_calls or []
         self.raw_response = raw_response
         self.usage = usage
+        self.provider_content: dict[str, Any] | None = (
+            copy.deepcopy(provider_content) if provider_content is not None else None
+        )
 
     @property
     def has_tool_calls(self) -> bool:

@@ -60,6 +60,15 @@ class Message(BaseModel):
         default_factory=lambda: datetime.now(timezone.utc),
         description="UTC timestamp of creation",
     )
+    provider_content: dict[str, Any] | None = Field(
+        default=None,
+        repr=False,
+        description=(
+            "Opaque provider content blocks kept with their request fingerprint for the "
+            "originating engine (for example, Anthropic thinking and redacted_thinking "
+            "blocks). Other engines ignore it."
+        ),
+    )
 
 
 class AgentResponse(BaseModel):
