@@ -501,8 +501,9 @@ load_dotenv()
 | **vLLM / Local Server** | `OpenAIEngine` | *None on `localhost`* | `base_url="http://localhost:8000/v1"`, `model="..."` |
 
 > [!NOTE]
-> **Tools with reasoning models.** According to each provider's documentation, the models in the table above are the ones recommended for tool calls, including handoffs. Two current limitations affect models that reason by default:
-> * `OpenAIEngine` uses Chat Completions and cannot send `reasoning_effort` yet. GPT-5.6 and GPT-6 models reason by default, and Chat Completions rejects their tools unless `reasoning_effort="none"` ([#302](https://github.com/GustavoBaranda/chatflow-agent/issues/302)). According to OpenAI's documentation, `gpt-5.4-mini` does not reason by default.
+> **Tools with reasoning models.**
+> * [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna) and [GPT-6 Sol](https://developers.openai.com/api/docs/models/gpt-6-sol) require `reasoning_effort="none"` for function calling in Chat Completions. For tools and handoffs, pass the model and engine to `Agent`, for example `model="gpt-6-luna"` and `engine=OpenAIEngine(reasoning_effort="none")`. [#302](https://github.com/GustavoBaranda/chatflow-agent/issues/302#issuecomment-8079077981) cites user reports that this also works with GPT-5.6.
+> * [GPT-6 Astra, GPT-6.1 Sol and GPT-6.1 Terra](https://developers.openai.com/api/docs/guides/latest-model?model=gpt-6-astra) require the Responses API for tool calling. [GPT-6.2 Astra and GPT-6.2 Sol](https://developers.openai.com/api/docs/guides/reasoning) reject `"none"`.
 > * `AnthropicEngine` does not keep Claude's thinking blocks between tool calls ([#303](https://github.com/GustavoBaranda/chatflow-agent/issues/303)). With models that think by default, such as Claude Sonnet 5.5 and 5.6, the reasoning is lost between calls, and the API can answer HTTP 400. According to Anthropic's documentation, `claude-sonnet-4-6` runs without thinking unless a request enables it.
 >
 > Recommended today for tools, according to each provider's documentation: `gemini-3.5-flash-lite`, `gpt-5.4-mini`, `claude-sonnet-4-6`, and `grok-4.7`.
@@ -517,6 +518,12 @@ load_dotenv()
   * **DeepSeek (`OpenAIEngine`):** `deepseek-*`
   * **Ollama Local (`OpenAIEngine`):** `gemma*`, `llama*`, `mistral*`, `qwen*`, `phi*`
   * **Groq & vLLM / Local Servers (`OpenAIEngine`):** Selected explicitly via `provider="groq"` or `base_url="http://localhost:8000/v1"`.
+
+### Reasoning effort for Chat Completions
+
+`reasoning_effort` is a keyword-only argument to `OpenAIEngine`. Omit it or pass Python `None` to leave the field out of requests. Pass a string such as `"none"` to send it on every request from that engine, even without tools.
+
+The constructor validates the value by `provider`, even if you override `base_url`. With `provider="openai"` (the default), it accepts the [Chat Completions values](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create) `"none"`, `"minimal"`, `"low"`, `"medium"`, `"high"`, `"xhigh"` and `"max"`. For other providers, the engine forwards any non-empty string without leading or trailing whitespace. Invalid values raise `ConfigurationError` at construction. Check which values your endpoint and model support.
 
 ### Engine request timeouts
 

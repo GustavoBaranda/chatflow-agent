@@ -55,6 +55,9 @@ if TYPE_CHECKING:
 # spec sets no limit). No limit is known for the other OpenAI-compatible providers.
 _OPENAI_MAX_TOOL_CALL_ID_LENGTH = 40
 
+# OpenAI's Chat Completions schema lists these values (#302). Support varies by model.
+_OPENAI_REASONING_EFFORTS = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
+
 # finish_reason values (#310). OpenAI documents stop, length, tool_calls and content_filter;
 # DeepSeek adds insufficient_system_resource and aborted for an interrupted generation. A
 # truncated response keeps its text but never runs its tool calls; a filtered response is
@@ -265,8 +268,27 @@ def _validate_retry_delay(name: str, value: object) -> float:
     return seconds
 
 
+def _validate_reasoning_effort(value: str | None, provider: str) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str) or not value or value != value.strip():
+        raise ConfigurationError(
+            "reasoning_effort must be None or a non-empty string without surrounding whitespace."
+        )
+    if provider == "openai" and value not in _OPENAI_REASONING_EFFORTS:
+        raise ConfigurationError(
+            f"OpenAI reasoning_effort must be one of {', '.join(_OPENAI_REASONING_EFFORTS)} or None."
+        )
+    return value
+
+
 class OpenAIEngine(BaseEngine):
-    """Universal OpenAI-compatible API engine powered by async httpx."""
+    """Universal OpenAI-compatible API engine powered by async httpx.
+
+    Leave ``reasoning_effort`` at ``None`` to omit it from requests. A string such as
+    ``"none"`` applies to every request from this engine, with or without tools.
+    Validation uses ``provider`` even when you override ``base_url``.
+    """
 
     def __init__(
         self,
@@ -280,6 +302,7 @@ class OpenAIEngine(BaseEngine):
         max_retries: int = 3,
         base_delay: float = 1.0,
         max_delay: float = 10.0,
+        reasoning_effort: str | None = None,
     ) -> None:
         provider_key = provider.lower().strip()
         preset = PROVIDER_PRESETS.get(provider_key, {})
@@ -322,6 +345,7 @@ class OpenAIEngine(BaseEngine):
         self.max_retries = _validate_max_retries(max_retries)
         self.base_delay = _validate_retry_delay("base_delay", base_delay)
         self.max_delay = _validate_retry_delay("max_delay", max_delay)
+        self.reasoning_effort = _validate_reasoning_effort(reasoning_effort, self.provider)
         self._external_client = http_client
 
     def _secrets(self) -> list[str]:
@@ -414,6 +438,8 @@ class OpenAIEngine(BaseEngine):
             "model": agent.model,
             "messages": messages,
         }
+        if self.reasoning_effort is not None:
+            payload["reasoning_effort"] = self.reasoning_effort
 
         if all_tools:
             openai_tools = []

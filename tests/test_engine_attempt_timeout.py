@@ -199,6 +199,7 @@ def test_attempt_timeout_seconds_is_keyword_only_and_defaults_to_none() -> None:
         "max_retries",
         "base_delay",
         "max_delay",
+        "reasoning_effort",
     ]
     assert openai_params["attempt_timeout_seconds"].kind is inspect.Parameter.KEYWORD_ONLY
     assert openai_params["attempt_timeout_seconds"].default is None
