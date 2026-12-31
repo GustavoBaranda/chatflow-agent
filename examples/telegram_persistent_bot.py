@@ -46,6 +46,7 @@ billing_agent = Agent(
 @billing_agent.tool
 def get_account_plan(account_id: str) -> dict:
     """Retrieve subscription tier and renewal date."""
+    # account_id comes from the model and is not authorization: check access before using real data.
     return {
         "account_id": account_id,
         "plan": "Enterprise Scale",

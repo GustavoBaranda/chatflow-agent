@@ -17,6 +17,7 @@ order_agent = Agent(
 @order_agent.tool
 def track_order(order_id: str) -> dict:
     """Retrieve tracking status and ETA for an order ID."""
+    # order_id comes from the model and is not authorization: check access before using real data.
     return {
         "order_id": order_id,
         "status": "In Transit",

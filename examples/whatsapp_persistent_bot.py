@@ -31,6 +31,7 @@ order_agent = Agent(
 @order_agent.tool
 def get_order_tracking(order_id: str) -> dict:
     """Look up delivery status and estimated arrival time for an order."""
+    # order_id comes from the model and is not authorization: check access before using real data.
     return {
         "order_id": order_id,
         "status": "In Transit",
@@ -51,6 +52,7 @@ billing_agent = Agent(
 @billing_agent.tool
 def lookup_invoice(invoice_id: str) -> dict:
     """Retrieve billing status and balance for an invoice."""
+    # invoice_id comes from the model and is not authorization: check access before using real data.
     return {
         "invoice_id": invoice_id,
         "status": "Settled",
