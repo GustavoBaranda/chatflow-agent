@@ -123,6 +123,21 @@ WhatsAppChannel created without outbound credentials (access_token and/or phone_
 
 **Fix:** pass both `access_token` and `phone_number_id`.
 
+### Messages to one of several business numbers get no reply
+
+**Log:** `Ignoring WhatsApp messages sent to another business number`
+
+**Cause:** the channel has a `phone_number_id`, and the webhook change names a different one in
+`metadata.phone_number_id`. The channel ignores those messages, because it would answer them
+from the wrong number. Sample events sent from the Meta dashboard may carry a placeholder number
+ID and are ignored for the same reason.
+
+**Solution:** check that `phone_number_id` is the ID of the number that receives the messages,
+not the phone number itself. To serve several numbers, create one channel, `Runner`, and session
+store per number, and deliver each number's events to its own channel. Meta allows a
+[callback URL per number](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/override/).
+With a single URL and a single channel, the other numbers are not answered.
+
 ### A recorded WhatsApp message never gets a reply after a restart
 
 **Cause:** admission is at-most-once when a `Runner` is attached. The channel calls `record_processed_message(wamid)` before the background turn and then returns HTTP 200. If the process stops after that record and before the turn finishes, the id stays stored. A later delivery of the same `wamid` is skipped, and the turn is not run again. This is not exactly-once delivery.

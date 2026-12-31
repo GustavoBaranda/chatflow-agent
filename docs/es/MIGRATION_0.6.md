@@ -54,3 +54,16 @@ Revisa tu código en estos casos:
   coincidir.
 - El nombre de la clase en los logs cambia, por ejemplo a `SessionStorageOperationalError`.
   Actualiza las alertas que busquen el nombre anterior.
+
+## `WhatsAppChannel` ignora los mensajes de otro número
+
+Antes de `0.6.0`, un canal procesaba todos los mensajes que recibía, incluso los enviados a otro
+número de empresa, y respondía desde el suyo. Ahora, cuando el canal tiene un `phone_number_id` y
+el cambio del webhook indica otro distinto, sus mensajes se ignoran con una advertencia
+([#370](https://github.com/GustavoBaranda/chatflow-agent/issues/370)).
+
+Si usas un solo canal para dos números, deja de responder en el segundo. Crea un canal, un
+`Runner` y un almacén de sesión por número, y entrega los eventos de cada número a su propio
+canal, por ejemplo con una [URL de callback por número](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/override/).
+
+Nada cambia cuando el canal no tiene `phone_number_id` o el evento no lo incluye.

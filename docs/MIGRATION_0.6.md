@@ -54,3 +54,16 @@ Check your code in these cases:
   matches.
 - The class name in logs changes, for example to `SessionStorageOperationalError`. Update
   alerts that search for the old name.
+
+## `WhatsAppChannel` ignores messages for another number
+
+Before `0.6.0`, a channel processed every message it received, even one sent to a different
+business number, and replied from its own. Now, when the channel has a `phone_number_id` and the
+webhook change names a different one, its messages are ignored with a warning
+([#370](https://github.com/GustavoBaranda/chatflow-agent/issues/370)).
+
+If you use one channel for two numbers, it stops answering on the second one. Create one channel,
+`Runner`, and session store per number, and deliver each number's events to its own channel, for
+example with a [callback URL per number](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/override/).
+
+Nothing changes when the channel has no `phone_number_id` or the event does not include one.
