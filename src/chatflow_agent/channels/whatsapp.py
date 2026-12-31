@@ -521,6 +521,9 @@ class WhatsAppChannel(BaseChannel):
         non-text types yield ``text_or_None=None`` so the background worker can
         send the unsupported-media notice. Malformed nested shapes are skipped
         with a warning so a signed webhook never raises into a 500.
+
+        Messages of a change whose ``metadata.phone_number_id`` differs from the
+        configured ``phone_number_id`` are skipped with a warning.
         """
         results: list[tuple[str, str, str | None]] = []
 
@@ -557,6 +560,14 @@ class WhatsAppChannel(BaseChannel):
                     continue
                 if not isinstance(messages, list):
                     _warn_malformed("messages")
+                    continue
+                if messages and self._is_for_another_number(value):
+                    # Skipped before deduplication, so that the channel configured for
+                    # that number still accepts the same event on a shared store (#370).
+                    logger.warning(
+                        "Ignoring WhatsApp messages sent to another business number: the "
+                        "webhook change does not match the configured phone_number_id."
+                    )
                     continue
                 for msg in messages:
                     if not isinstance(msg, dict):
@@ -595,6 +606,19 @@ class WhatsAppChannel(BaseChannel):
                 results.append((str(wamid), str(sender), str(body) if body else None))
 
         return results
+
+    def _is_for_another_number(self, value: dict[str, Any]) -> bool:
+        """Whether a change names a business number other than the configured one.
+
+        False when either side has no usable ``phone_number_id``.
+        """
+        metadata = value.get("metadata")
+        received = metadata.get("phone_number_id") if isinstance(metadata, dict) else None
+        if isinstance(received, bool) or not isinstance(received, (str, int)):
+            return False
+        if not self.phone_number_id or received == "":
+            return False
+        return str(received) != str(self.phone_number_id)
 
     async def _process_delivery_background(
         self, accepted: dict[str, list[tuple[str, str | None]]]
