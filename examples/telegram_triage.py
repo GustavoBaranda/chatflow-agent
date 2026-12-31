@@ -17,6 +17,7 @@ billing_agent = Agent(
 @billing_agent.tool
 def get_invoice(invoice_id: str) -> dict:
     """Retrieve billing status for an invoice ID."""
+    # invoice_id comes from the model and is not authorization: check access before using real data.
     return {"invoice_id": invoice_id, "status": "PAID", "amount_usd": 120.00}
 
 

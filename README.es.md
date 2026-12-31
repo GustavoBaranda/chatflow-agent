@@ -683,6 +683,7 @@ recepcionista = Agent(
 @recepcionista.tool
 def escalar_facturacion_vip(cuenta_id: str) -> Handoff:
     """Deriva a un cliente VIP a Facturacion y guarda su ID de cuenta en los metadatos de la sesión."""
+    # cuenta_id proviene del modelo y no es autorización: comprueba el acceso antes de usarlo.
     return Handoff(
         target_agent_name="Facturacion",
         reason="Consulta de facturación VIP",
@@ -725,6 +726,23 @@ if __name__ == "__main__":
 Las tools validan por defecto (`validate_args=True`) los argumentos provistos por el modelo conforme a sus anotaciones de Python antes de una ejecución síncrona o asíncrona. Las cadenas numéricas habituales se convierten a `int` o `float`, los valores numéricos se convierten a `str` para parámetros de cadena y los booleanos, contenedores, `NaN` e infinitos no válidos se rechazan según la anotación de destino. Una llamada rechazada lanza `ToolArgumentValidationError` antes de ejecutar la función subyacente.
 
 La validación también se aplica cuando el código de la aplicación llama directamente a una `Tool` decorada, por lo que las pruebas y los llamadores directos que antes esperaban un `TypeError` nativo ahora pueden recibir `ToolArgumentValidationError`. Desactiva la validación solo para tools que acepten valores sin procesar intencionalmente, mediante `@tool(validate_args=False)` o `agent.add_tool(funcion, validate_args=False)`.
+
+### Identidad, argumentos de tools y autorización
+
+La validación de argumentos comprueba tipos y estructura, no permisos. Distingue estos cuatro conceptos:
+
+| Concepto | Significado |
+| :--- | :--- |
+| Identidad del remitente | La cuenta de la plataforma que el canal informa como remitente del mensaje. |
+| Argumentos de la tool | Valores generados por el modelo. Son solicitudes, no pruebas de identidad. |
+| Metadatos de sesión | Estado persistente que pueden escribir el canal, la aplicación o una tool (mediante `Handoff.context_updates`). Puede contener valores que provienen del modelo. |
+| Autorización | La decisión de la aplicación sobre qué puede consultar o modificar cada usuario. |
+
+Actualmente, el framework no expone la identidad del remitente del turno ni los metadatos de sesión a través del contexto de ejecución de las tools. Las tools reciben los argumentos declarados, que pueden ser generados por el modelo.
+
+Un `account_id`, `invoice_id` o identificador similar escrito por el modelo no demuestra que el usuario tenga derecho a acceder a esos datos, aunque el registro exista. No devuelvas datos personales solo porque el identificador coincida. Tu aplicación debe verificar al usuario por sus propios medios antes de permitir el acceso, por ejemplo con un código enviado a un contacto registrado previamente.
+
+Las tools de ejemplo de este repositorio que consultan cuentas, facturas o pedidos devuelven datos ficticios fijos y no incluyen esta comprobación.
 
 ### Límites del Runner y excepciones públicas
 
