@@ -57,6 +57,23 @@ def _gemini_engine_with_key(engine: GeminiEngine, api_key: str) -> GeminiEngine:
     )
 
 
+def _validate_model_for_engine(agent: "Agent", engine: BaseEngine) -> None:
+    """Reject OpenAI/Anthropic engines when the agent omitted ``model``."""
+    if isinstance(engine, (OpenAIEngine, AnthropicEngine)) and not getattr(
+        agent, "_model_explicit", True
+    ):
+        from chatflow_agent.core.agent import DEFAULT_GEMINI_MODEL
+
+        engine_name = (
+            "AnthropicEngine" if isinstance(engine, AnthropicEngine) else "OpenAIEngine"
+        )
+        raise ConfigurationError(
+            f"Agent {agent.name!r} uses {engine_name} without an explicit 'model'. "
+            f"Pass model='...' with a model served by that provider; the default "
+            f"{DEFAULT_GEMINI_MODEL!r} is a Gemini model."
+        )
+
+
 def resolve_engine(
     agent: "Agent",
     default_engine: BaseEngine | None = None,
@@ -94,6 +111,7 @@ def resolve_engine(
             raise ConfigurationError(
                 f"Agent 'engine' must be an instance of BaseEngine or None, got {type(agent.engine).__name__}."
             )
+        _validate_model_for_engine(agent, agent.engine)
         return agent.engine
 
     raw_provider = getattr(agent, "provider", None)
@@ -142,6 +160,7 @@ def resolve_engine(
     # 4. An explicitly supplied engine (e.g. ``Runner(engine=...)``) is a
     #    deliberate caller choice, so it wins over the model-prefix heuristics.
     if prefer_default_engine and default_engine is not None:
+        _validate_model_for_engine(agent, default_engine)
         return default_engine
 
     # 5. Model prefix heuristics for a concrete non-Gemini provider. A model name
@@ -174,6 +193,7 @@ def resolve_engine(
             and agent_key != default_engine.api_key
         ):
             return _gemini_engine_with_key(default_engine, agent_key)
+        _validate_model_for_engine(agent, default_engine)
         return default_engine
 
     # 7. Ultimate fallback: a Gemini engine.

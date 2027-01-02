@@ -221,8 +221,15 @@ def lookup() -> str:
 
 
 def agents(first: Provider, second: Provider) -> tuple[Agent, Agent]:
-    specialist = Agent(name="Specialist", instructions="Answer.", engine=second.engine)
-    triage = Agent(name="Triage", instructions="Route.", tools=[lookup], handoffs=[specialist], engine=first.engine)
+    specialist = Agent(name="Specialist", instructions="Answer.", model="test-model", engine=second.engine)
+    triage = Agent(
+        name="Triage",
+        instructions="Route.",
+        model="test-model",
+        tools=[lookup],
+        handoffs=[specialist],
+        engine=first.engine,
+    )
     return triage, specialist
 
 

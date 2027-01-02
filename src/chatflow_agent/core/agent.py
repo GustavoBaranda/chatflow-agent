@@ -7,7 +7,11 @@ from collections.abc import Callable
 from typing import Any, overload
 
 from chatflow_agent.core.engines.base import BaseEngine
-from chatflow_agent.core.engines.factory import _ALL_SUPPORTED_PROVIDERS, _GEMINI_PROVIDERS
+from chatflow_agent.core.engines.factory import (
+    _ALL_SUPPORTED_PROVIDERS,
+    _GEMINI_PROVIDERS,
+    _validate_model_for_engine,
+)
 from chatflow_agent.core.engines.openai_compatible import _redact_url
 from chatflow_agent.core.tools import Tool
 from chatflow_agent.exceptions import ConfigurationError
@@ -111,6 +115,7 @@ class Agent:
                 )
             if not base_url.strip():
                 raise ConfigurationError("Agent 'base_url' cannot be an empty or whitespace-only string.")
+        model_explicit = model is not None
         if model is None:
             if base_url is not None:
                 raise ConfigurationError(
@@ -127,10 +132,13 @@ class Agent:
         self.name = name
         self.instructions = instructions
         self.model: str = model
+        self._model_explicit: bool = model_explicit
         self.provider = provider
         self.base_url = base_url
         self.api_key = api_key
         self.engine: BaseEngine | None = engine
+        if self.engine is not None:
+            _validate_model_for_engine(self, self.engine)
         self.tools: list[Tool] = []
         self.handoffs: list[Agent] = []
 
