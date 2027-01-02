@@ -670,6 +670,7 @@ agente_facturacion = Agent(
     name="Facturacion",
     model="gemini-3.5-flash-lite",
     instructions="Gestionas facturas, suscripciones y solicitudes de reembolso.",
+    handoff_description="Derivar para facturas, suscripciones y solicitudes de reembolso.",
 )
 
 recepcionista = Agent(
@@ -705,6 +706,7 @@ if __name__ == "__main__":
 
 > [!NOTE]
 > * **Instrucciones dinámicas:** `Agent(instructions=...)` acepta tanto un `str` como un invocable sin argumentos `Callable[[], str]` que se evalúa antes de cada llamada al LLM.
+> * **Descripciones de handoff (`handoff_description`):** Pasa el parámetro solo por palabra clave `Agent(..., handoff_description="...")` para definir de forma literal la descripción de la herramienta sintética `transfer_to_<agente>` (debe ser una cadena no vacía ni solo espacios cuando se establece, o `None`; los valores inválidos lanzan `ConfigurationError`). Cuando se omite (`None`), la herramienta sintética usa solo el nombre del agente destino (`Hand off the dialogue to '<nombre>'.`) y no lee ni expone `instructions` (las instrucciones invocables no se evalúan al listar las herramientas de handoff).
 > * **Unicidad de nombres de agentes:** Cada instancia distinta de `Agent` en un enjambre (o registrada posteriormente mediante `agent.add_handoff()` / `runner.register_agent()`) debe tener un `name` único y no vacío. Registrar dos instancias distintas de `Agent` con el mismo `name` lanza `ValueError` de forma inmediata.
 > * **Llamadas después de un handoff:** cuando una respuesta del modelo contiene un handoff y otras llamadas a herramientas, las llamadas anteriores al handoff se ejecutan normalmente. Después del primer handoff exitoso, las llamadas restantes de esa respuesta no se ejecutan, ni con el agente anterior ni con el nuevo. Cada una recibe un `ToolResult` de error (`is_error=True`) que indica que se omitió por la transferencia, y el agente nuevo decide qué hacer en su propio turno. Con dos handoffs en una misma respuesta, solo vale el primero.
 

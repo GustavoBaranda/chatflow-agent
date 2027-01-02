@@ -670,6 +670,7 @@ billing_agent = Agent(
     name="Billing",
     model="gemini-3.5-flash-lite",
     instructions="You handle invoices, subscriptions, and refund requests.",
+    handoff_description="Transfer for invoices, subscriptions, and refund requests.",
 )
 
 concierge = Agent(
@@ -705,6 +706,7 @@ if __name__ == "__main__":
 
 > [!NOTE]
 > * **Dynamic Instructions:** `Agent(instructions=...)` accepts either a `str` or a zero-argument callable `Callable[[], str]` evaluated before every LLM call.
+> * **Handoff Descriptions (`handoff_description`):** Pass keyword-only `Agent(..., handoff_description="...")` to set the description of the synthesized `transfer_to_<agent>` tool verbatim (must be a non-empty, non-whitespace string when set, or `None`; invalid values raise `ConfigurationError`). When omitted (`None`), the synthetic tool uses only the target agent's name (`Hand off the dialogue to '<name>'.`) and does not read or expose `instructions` (callable instructions are not evaluated when listing handoff tools).
 > * **Unique Agent Names:** Every distinct `Agent` instance in a swarm (or registered later via `agent.add_handoff()` / `runner.register_agent()`) must have a unique, non-empty `name`. Registering two different `Agent` instances with the same `name` raises `ValueError` immediately.
 > * **Calls after a handoff:** when one model response contains a handoff and other tool calls, the calls before the handoff run normally. After the first successful handoff, the remaining calls of that response are not run, neither with the previous agent nor with the new one. Each gets an error `ToolResult` (`is_error=True`) saying it was skipped because of the transfer, and the new agent decides what to do on its own turn. With two handoffs in one response, only the first applies.
 

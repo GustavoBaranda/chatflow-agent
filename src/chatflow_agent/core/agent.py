@@ -65,6 +65,21 @@ def _allocate_tool_name(base_name: str, used: set[str]) -> str:
         counter += 1
 
 
+def _validate_handoff_description(handoff_description: str | None) -> None:
+    """Validate ``Agent.handoff_description``."""
+    if handoff_description is None:
+        return
+    if not isinstance(handoff_description, str):
+        raise ConfigurationError(
+            "Agent 'handoff_description' must be a string or None, "
+            f"got {type(handoff_description).__name__}."
+        )
+    if not handoff_description.strip():
+        raise ConfigurationError(
+            "Agent 'handoff_description' cannot be an empty or whitespace-only string."
+        )
+
+
 class Agent:
     """Represents an autonomous specialized agent with its own tools and peer handoffs."""
 
@@ -79,6 +94,8 @@ class Agent:
         base_url: str | None = None,
         api_key: str | None = None,
         engine: BaseEngine | None = None,
+        *,
+        handoff_description: str | None = None,
     ) -> None:
         if not name or not name.strip():
             raise ValueError("Agent name must be a non-empty string.")
@@ -124,6 +141,7 @@ class Agent:
                     f"{DEFAULT_GEMINI_MODEL!r} is a Gemini model."
                 )
             model = DEFAULT_GEMINI_MODEL
+        _validate_handoff_description(handoff_description)
         self.name = name
         self.instructions = instructions
         self.model: str = model
@@ -131,6 +149,7 @@ class Agent:
         self.base_url = base_url
         self.api_key = api_key
         self.engine: BaseEngine | None = engine
+        self.handoff_description: str | None = handoff_description
         self.tools: list[Tool] = []
         self.handoffs: list[Agent] = []
 
@@ -237,10 +256,11 @@ class Agent:
 
     def _create_handoff_tool(self, target_agent: "Agent", tool_name: str) -> Tool:
         """Generate a synthetic routing tool that transfers control to target_agent."""
-        desc = (
-            f"Hand off the dialogue to '{target_agent.name}'. "
-            f"Target agent specialty: {target_agent.get_instructions()[:120]}..."
-        )
+        _validate_handoff_description(target_agent.handoff_description)
+        if target_agent.handoff_description is not None:
+            desc = target_agent.handoff_description
+        else:
+            desc = f"Hand off the dialogue to '{target_agent.name}'."
 
         def handoff_executor(reason: str | None = None) -> Handoff:
             """Transfer the conversation to another specialized agent."""
