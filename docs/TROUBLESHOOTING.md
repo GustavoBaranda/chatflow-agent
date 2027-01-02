@@ -138,16 +138,28 @@ store per number, and deliver each number's events to its own channel. Meta allo
 [callback URL per number](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/override/).
 With a single URL and a single channel, the other numbers are not answered.
 
-### Messages from some users get no reply
-
-**Log:** `Ignoring a WhatsApp message without a sender phone number`
+### A user without a visible phone number starts a new conversation
 
 **Cause:** Meta leaves out the `from` field when a user has adopted a username and their phone
-number is not available. The channel identifies users by that number, so it ignores the message:
-no turn runs and the webhook answers HTTP 200.
+number is not available. The channel then uses the business-scoped user ID in `from_user_id`, for
+example `US.13491208655302741918`, as the session ID, and sends the reply to that ID. The metadata
+has `user_id` instead of `phone`, and `on_24h_window_expired` receives the same ID. The channel does
+not link that ID with a phone number, so if Meta stops or starts sending the number of a user, that
+user gets a new session. Meta also changes the ID when the user changes their phone number.
 
-**Solution:** there is no setting for this yet. Support for these users is tracked in
-[#369](https://github.com/GustavoBaranda/chatflow-agent/issues/369).
+**Solution:** if your code reads `phone` from the metadata, or treats the session ID as a phone
+number, handle both kinds of sender. To keep one history per person, link the two IDs in your
+application.
+
+### A WhatsApp message gets no reply
+
+**Log:** `Ignoring a WhatsApp message without a sender phone number or user ID`
+
+**Cause:** the message has no `from` and no valid `from_user_id`, so there is nobody to answer. No
+turn runs and the webhook answers HTTP 200.
+
+**Solution:** check the payload that reaches your webhook, and anything between Meta and your server
+that rewrites it.
 
 ### A recorded WhatsApp message never gets a reply after a restart
 

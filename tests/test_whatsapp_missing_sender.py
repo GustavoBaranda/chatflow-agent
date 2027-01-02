@@ -1,7 +1,7 @@
-"""Messages without a sender phone number are ignored with a warning (#369).
+"""Messages that name no sender are ignored with a warning (#369).
 
 Meta omits ``from`` when a user has adopted a username and their phone number is not
-available.
+available. ``from_user_id`` names the sender then: see test_whatsapp_user_id_sender.py.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ from chatflow_agent.types import Message
 
 CUSTOMER = "5491100000369"
 USER_ID = "US.00000000000000000369"
-WARNING = "without a sender phone number"
+WARNING = "without a sender phone number or user ID"
 
 
 class _Engine(BaseEngine):
@@ -75,14 +75,21 @@ def _post(client: TestClient, *messages: dict[str, Any]) -> dict[str, Any]:
 @pytest.mark.parametrize(
     "fields",
     [
-        {"from_user_id": USER_ID},
         {},
         {"from": None},
         {"from": ""},
-        {"from_user_id": USER_ID, "type": "image", "image": {"id": "1"}},
+        {"from_user_id": None},
+        {"from_user_id": ""},
+        {"from_user_id": 13491208655302},
+        {"from_user_id": [USER_ID]},
+        {"from_user_id": {"id": USER_ID}},
+        {"from_user_id": f"{USER_ID} "},
+        {"from_user_id": "US."},
+        {"from_user_id": "not a user ID"},
+        {"type": "image", "image": {"id": "1"}},
     ],
 )
-def test_message_without_a_phone_number_logs_one_warning(
+def test_message_without_a_sender_logs_one_warning(
     client: TestClient,
     store: SessionStore,
     sent: list[str],
@@ -118,7 +125,7 @@ def test_other_messages_of_the_delivery_are_answered(
     with caplog.at_level(logging.WARNING, logger="chatflow_agent.whatsapp"):
         body = _post(
             client,
-            _message("hidden", from_user_id=USER_ID),
+            _message("hidden"),
             _message("visible", **{"from": CUSTOMER, "from_user_id": USER_ID}),
         )
 
