@@ -138,16 +138,29 @@ sesión por número, y entrega los eventos de cada número a su propio canal. Me
 [URL de callback por número](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/override/).
 Con una sola URL y un solo canal, los demás números no reciben respuesta.
 
-### Los mensajes de algunos usuarios no reciben respuesta
-
-**Log:** `Ignoring a WhatsApp message without a sender phone number`
+### Un usuario sin número de teléfono visible empieza una conversación nueva
 
 **Causa:** Meta omite el campo `from` cuando un usuario ha adoptado un nombre de usuario y su
-número de teléfono no está disponible. El canal identifica a los usuarios por ese número, así que
-ignora el mensaje: no se ejecuta ningún turno y el webhook responde HTTP 200.
+número de teléfono no está disponible. El canal usa entonces como ID de sesión el ID de usuario de
+`from_user_id` (*business-scoped user ID*), por ejemplo `US.13491208655302741918`, y envía la
+respuesta a ese ID. Los metadatos tienen `user_id` en lugar de `phone`, y `on_24h_window_expired`
+recibe el mismo ID. El canal no vincula ese ID con un número de teléfono, así que si Meta deja de
+enviar el número de un usuario, o empieza a enviarlo, ese usuario tiene una sesión nueva. Meta
+también cambia el ID cuando el usuario cambia su número de teléfono.
 
-**Solución:** todavía no hay una opción para esto. El soporte para estos usuarios se sigue en
-[#369](https://github.com/GustavoBaranda/chatflow-agent/issues/369).
+**Solución:** si tu código lee `phone` de los metadatos, o trata el ID de sesión como un número de
+teléfono, contempla los dos tipos de remitente. Para mantener un solo historial por persona, vincula
+los dos IDs en tu aplicación.
+
+### Un mensaje de WhatsApp no recibe respuesta
+
+**Log:** `Ignoring a WhatsApp message without a sender phone number or user ID`
+
+**Causa:** el mensaje no tiene `from` ni un `from_user_id` válido, así que no hay a quién responder.
+No se ejecuta ningún turno y el webhook responde HTTP 200.
+
+**Solución:** revisa el payload que llega a tu webhook y cualquier servicio entre Meta y tu servidor
+que lo modifique.
 
 ### Un mensaje de WhatsApp ya registrado no recibe respuesta después de un reinicio
 

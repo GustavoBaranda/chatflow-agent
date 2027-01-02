@@ -35,9 +35,25 @@ _SECRET_VALUE_PREFIXES = ("sk-", "pk-", "rk-", "AIza", "EAAG", "ghp_", "gho_", "
 # Phone-number-like session IDs (WhatsApp uses the sender's number as the session ID).
 _PHONE_SESSION_ID_PATTERN = re.compile(r"\+?\d{7,15}")
 
+# Meta's business-scoped user IDs (BSUID): an ISO 3166 alpha-2 country code, a period and up to
+# 128 alphanumeric characters. WhatsApp sends one for a user without a visible phone number.
+_WHATSAPP_USER_ID_PATTERN = re.compile(r"[A-Z]{2}\.(?:ENT\.)?[0-9A-Za-z]{1,128}")
+
+
+def is_whatsapp_user_id(value: object) -> bool:
+    """Return True if ``value`` has the format of a WhatsApp business-scoped user ID."""
+    return isinstance(value, str) and _WHATSAPP_USER_ID_PATTERN.fullmatch(value) is not None
+
 
 def mask_session_id(session_id: str) -> str:
-    """Mask a phone-number-like session ID for logs (e.g. 5491***678); return others as is."""
+    """Mask a session ID that looks like a phone number or a WhatsApp user ID, for logs.
+
+    ``5491112345678`` becomes ``5491***678`` and ``US.13491208655302741918`` becomes
+    ``US.***918``. Others are returned as is.
+    """
+    if is_whatsapp_user_id(session_id):
+        country, _, identifier = session_id.partition(".")
+        return f"{country}.***{identifier[-3:] if len(identifier) > 6 else ''}"
     if _PHONE_SESSION_ID_PATTERN.fullmatch(session_id):
         return f"{session_id[:4]}***{session_id[-3:]}"
     return session_id

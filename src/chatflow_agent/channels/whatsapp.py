@@ -26,6 +26,12 @@ from chatflow_agent.core._redaction import (
     is_valid_header_secret as _is_valid_header_secret,
 )
 from chatflow_agent.core._redaction import (
+    is_whatsapp_user_id as _is_whatsapp_user_id,
+)
+from chatflow_agent.core._redaction import (
+    mask_session_id as _mask_session_id,
+)
+from chatflow_agent.core._redaction import (
     redact_secrets as _redact_secrets,
 )
 from chatflow_agent.core.memory import _run_blocking
@@ -90,7 +96,12 @@ class _DispatchBackstopTimeout(asyncio.TimeoutError):
 
 
 def _mask_phone(phone: str) -> str:
-    """Mask phone number for GDPR/privacy compliance in logs (e.g. 5491***678)."""
+    """Mask a sender for GDPR/privacy compliance in logs (e.g. 5491***678).
+
+    The sender is a phone number, or a WhatsApp user ID when Meta sends no number.
+    """
+    if _is_whatsapp_user_id(phone):
+        return _mask_session_id(phone)
     if len(phone) <= 6:
         return "***"
     return f"{phone[:4]}***{phone[-3:]}"
@@ -131,6 +142,11 @@ __all__ = ["WhatsAppChannel", "split_message"]
 
 class WhatsAppChannel(BaseChannel):
     """WhatsApp integration supporting Meta Cloud API and generic webhooks with resilience.
+
+    The session ID is the sender's phone number. Meta leaves the number out for some users
+    who have a username; their session ID is their business-scoped user ID (for example
+    ``US.13491208655302741918``). The turn metadata then has ``user_id`` and no ``phone``, and
+    ``on_24h_window_expired`` receives that ID.
 
     Each message gets two separate limits:
 
@@ -525,7 +541,8 @@ class WhatsAppChannel(BaseChannel):
         Messages of a change whose ``metadata.phone_number_id`` differs from the
         configured ``phone_number_id`` are skipped with a warning.
 
-        A message without a ``from`` phone number is skipped with a warning.
+        The sender is the ``from`` phone number or, when Meta sends none, the business-scoped
+        user ID in ``from_user_id``. A message with neither is skipped with a warning.
         """
         results: list[tuple[str, str, str | None]] = []
 
@@ -581,11 +598,13 @@ class WhatsAppChannel(BaseChannel):
                         # Acknowledge silently: no unsupported-media reply.
                         continue
                     sender = msg.get("from")
-                    if not sender:
+                    if not sender and _is_whatsapp_user_id(msg.get("from_user_id")):
                         # Meta omits "from" for users who hide their phone number (#369).
+                        sender = msg["from_user_id"]
+                    if not sender:
                         logger.warning(
-                            "Ignoring a WhatsApp message without a sender phone number: "
-                            "no turn runs and the user gets no reply."
+                            "Ignoring a WhatsApp message without a sender phone number or "
+                            "user ID: no turn runs and the user gets no reply."
                         )
                         continue
                     if msg_type == "text":
@@ -670,6 +689,7 @@ class WhatsAppChannel(BaseChannel):
             # held, the turn itself. They reach it through a context variable so that
             # dispatch_async() keeps its signature.
             loop = asyncio.get_running_loop()
+            sender_key = "user_id" if _is_whatsapp_user_id(sender_phone) else "phone"
             turn_limit = self.llm_timeout_seconds
             # No turn limit (None, inf or nan) means no backstop either.
             backstop: float | None = None
@@ -691,7 +711,11 @@ class WhatsAppChannel(BaseChannel):
                     self.dispatch_async(
                         session_id=sender_phone,
                         message=user_text,
-                        metadata={"channel": "whatsapp", "phone": sender_phone, "wamid": wamid},
+                        metadata={
+                            "channel": "whatsapp",
+                            sender_key: sender_phone,
+                            "wamid": wamid,
+                        },
                     ),
                     _DispatchBackstopTimeout,
                 )
@@ -810,7 +834,8 @@ class WhatsAppChannel(BaseChannel):
         }
         body = {
             "messaging_product": "whatsapp",
-            "to": to_phone,
+            # Meta takes a user ID in "recipient" and a phone number in "to".
+            "recipient" if _is_whatsapp_user_id(to_phone) else "to": to_phone,
             "type": "text",
             "text": {"body": text},
         }
