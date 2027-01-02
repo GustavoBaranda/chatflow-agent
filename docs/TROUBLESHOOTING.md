@@ -138,6 +138,17 @@ store per number, and deliver each number's events to its own channel. Meta allo
 [callback URL per number](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/override/).
 With a single URL and a single channel, the other numbers are not answered.
 
+### Messages from some users get no reply
+
+**Log:** `Ignoring a WhatsApp message without a sender phone number`
+
+**Cause:** Meta leaves out the `from` field when a user has adopted a username and their phone
+number is not available. The channel identifies users by that number, so it ignores the message:
+no turn runs and the webhook answers HTTP 200.
+
+**Solution:** there is no setting for this yet. Support for these users is tracked in
+[#369](https://github.com/GustavoBaranda/chatflow-agent/issues/369).
+
 ### A recorded WhatsApp message never gets a reply after a restart
 
 **Cause:** admission is at-most-once when a `Runner` is attached. The channel calls `record_processed_message(wamid)` before the background turn and then returns HTTP 200. If the process stops after that record and before the turn finishes, the id stays stored. A later delivery of the same `wamid` is skipped, and the turn is not run again. This is not exactly-once delivery.

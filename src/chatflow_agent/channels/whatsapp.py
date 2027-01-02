@@ -524,6 +524,8 @@ class WhatsAppChannel(BaseChannel):
 
         Messages of a change whose ``metadata.phone_number_id`` differs from the
         configured ``phone_number_id`` are skipped with a warning.
+
+        A message without a ``from`` phone number is skipped with a warning.
         """
         results: list[tuple[str, str, str | None]] = []
 
@@ -574,12 +576,17 @@ class WhatsAppChannel(BaseChannel):
                         _warn_malformed("messages item")
                         continue
                     wamid = msg.get("id") or _fallback_wamid(msg)
-                    sender = msg.get("from")
-                    if not sender:
-                        continue
                     msg_type = msg.get("type", "text")
                     if msg_type in ("reaction", "system"):
                         # Acknowledge silently: no unsupported-media reply.
+                        continue
+                    sender = msg.get("from")
+                    if not sender:
+                        # Meta omits "from" for users who hide their phone number (#369).
+                        logger.warning(
+                            "Ignoring a WhatsApp message without a sender phone number: "
+                            "no turn runs and the user gets no reply."
+                        )
                         continue
                     if msg_type == "text":
                         text_node = msg.get("text", {})

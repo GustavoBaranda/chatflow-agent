@@ -138,6 +138,17 @@ sesión por número, y entrega los eventos de cada número a su propio canal. Me
 [URL de callback por número](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/override/).
 Con una sola URL y un solo canal, los demás números no reciben respuesta.
 
+### Los mensajes de algunos usuarios no reciben respuesta
+
+**Log:** `Ignoring a WhatsApp message without a sender phone number`
+
+**Causa:** Meta omite el campo `from` cuando un usuario ha adoptado un nombre de usuario y su
+número de teléfono no está disponible. El canal identifica a los usuarios por ese número, así que
+ignora el mensaje: no se ejecuta ningún turno y el webhook responde HTTP 200.
+
+**Solución:** todavía no hay una opción para esto. El soporte para estos usuarios se sigue en
+[#369](https://github.com/GustavoBaranda/chatflow-agent/issues/369).
+
 ### Un mensaje de WhatsApp ya registrado no recibe respuesta después de un reinicio
 
 **Causa:** la admisión es *at-most-once* cuando hay un `Runner` vinculado. El canal llama a `record_processed_message(wamid)` antes del turno en segundo plano y después responde HTTP 200. Si el proceso se detiene después de ese registro y antes de que el turno termine, el id queda guardado. Una entrega posterior del mismo `wamid` se omite, y el turno no se vuelve a ejecutar. No es una entrega *exactly-once*.
